@@ -152,8 +152,8 @@ Each is easy to break silently; the test that holds it is named.
   3.11.4 has a fault in `re`: such a group does not go back, so `1__` is refused at the wrong index
   and `1_.5` is read as a number. The group of separators is `(?:_[0-9][0-9]*+)*+`: its body fails
   at the digit that follows `_`, before a repeat. A look-ahead that holds a repeat fails in the same
-  way. The form costs what a plain group does, in time and in memory. The patterns are held to plain
-  ones, on each Python, under every setting of the switches, over texts of every format, those of a
+  way. The form costs what the earlier possessive form did, in time and in memory, where a plain
+  group would keep far more. The patterns are held to plain ones, on each Python, under every setting of the switches, over texts of every format, those of a
   base after its prefix among them
   (`test_patterns.py::test_a_pattern_with_a_possessive_repeat_matches_as_one_with_none_does`).
 - **`re` holds nothing for each character of a text**, since a run of digits is possessive
