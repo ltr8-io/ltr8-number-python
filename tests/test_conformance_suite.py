@@ -58,20 +58,25 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # The cases of each format at the commit pinned, so that a moved pin shows what it brings.
 COUNTS = {
-    "binary32": 685,
-    "binary64": 786,
+    "binary32": 741,
+    "binary64": 858,
     "binary64-text": 3,
-    "complex": 327,
-    "decimal": 739,
-    "hex-float": 639,
-    "hex-float32": 619,
-    "int64": 666,
-    "integer": 688,
-    "number": 1_565,
-    "rational": 174,
-    "scan": 217,
+    "complex": 387,
+    "decimal": 795,
+    "hex-float": 699,
+    "hex-float32": 679,
+    "int64": 726,
+    "integer": 758,
+    "number": 1_663,
+    "rational": 232,
+    "scan": 292,
 }
-LONE_SURROGATES = 7
+TOTAL = 7_833
+# What the hub's README lists under The capabilities, by the number of cases that mark each.
+CAPABILITIES = {"octets": 725, "lone_surrogates": 7}
+# The port reads a ``str``, and a ``bytes`` is a ``TypeError``, so it lacks the one capability.
+# ``docs/differences.md`` of the hub states it.
+DECLARED = frozenset({"octets"})
 
 SIGNALS = [
     decimal.Clamped,
@@ -433,12 +438,17 @@ def _suite() -> dict[str, Family]:
     return read_suite(ROOT / ".suite" / "cases", FORMATS)
 
 
+def _is_run(case: Case) -> bool:
+    return not case.capabilities & DECLARED
+
+
 @pytest.mark.parametrize("file", _suite(), ids=lambda file: file or "suite")
 def test_answers_every_case(file: str) -> None:
     family = _suite()[file]
     failures = [f"fault: {fault}" for fault in family.faults]
     for case in family.cases:
-        failures += [f"{case.id}: {failure}" for failure in judge(case)]
+        if _is_run(case):
+            failures += [f"{case.id}: {failure}" for failure in judge(case)]
     if failures:
         pytest.fail(f"{file}\n" + "\n".join(failures), pytrace=False)
 
@@ -452,19 +462,28 @@ def test_answers_alike_whatever_surrounds_it() -> None:
     sys.set_int_max_str_digits(sys.int_info.str_digits_check_threshold)
     try:
         with decimal.localcontext(context):
-            passed = [not judge(case) for family in _suite().values() for case in family.cases]
+            passed = [
+                not judge(case)
+                for family in _suite().values()
+                for case in family.cases
+                if _is_run(case)
+            ]
     finally:
         sys.set_int_max_str_digits(digits)
-    assert passed == [True] * sum(COUNTS.values())
+    assert passed == [True] * (TOTAL - CAPABILITIES["octets"])
 
 
 def test_asks_every_case_there_is() -> None:
     cases = [case for family in _suite().values() for case in family.cases]
     assert Counter(case.format for case in cases) == COUNTS
-    assert len(cases) == 7_108
-    # The port lacks no capability, so it skips none of the cases that mark one.
+    assert len(cases) == TOTAL
     marked = Counter(mark for case in cases for mark in case.capabilities)
-    assert marked == {"lone_surrogates": LONE_SURROGATES}
+    assert marked == CAPABILITIES
+    # The cases skipped are exactly those that the declaration marks.
+    skipped = [case for case in cases if not _is_run(case)]
+    assert len(skipped) == CAPABILITIES["octets"]
+    assert all(case.octets is not None for case in skipped)
+    assert len(cases) - len(skipped) == 7_108
 
 
 def test_finds_a_wrong_answer() -> None:
@@ -473,7 +492,7 @@ def test_finds_a_wrong_answer() -> None:
     for family in _suite().values():
         for case in family.cases:
             kind = (case.format, type(case.outcome))
-            if kind not in asked:
+            if kind not in asked and _is_run(case):
                 asked.add(kind)
                 assert judge(case) == []
                 assert judge(_made_wrong(case))
