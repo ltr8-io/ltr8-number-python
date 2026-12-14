@@ -189,7 +189,7 @@ These are this port's own choices, in Python's idiom.
 - The reasons are the suite's strings, and a constraint is its option's name in upper case, as in
   ltr8-iregex's Python port.
 - The text of a read is passed by its place alone, so its name is no promise. `pos` and `endpos` are
-  passed by place or by name.
+  passed by place or by name. The value of `format_float` goes by its place too.
 - `try_` answers None, for every read, and only for a refusal: a wrong type still raises.
 - `is_valid` is of a `number` alone. For another form, `try_` answers it.
 - A form is not told apart by a field, since `match` and `isinstance` do it, and a type checker

@@ -98,6 +98,11 @@ def test_is_named_where_a_caller_imports_it() -> None:
             assert inspect.getdoc(value)
 
 
+def test_format_float_takes_its_value_by_place_alone() -> None:
+    (value,) = inspect.signature(library.format_float).parameters.values()
+    assert value.kind is inspect.Parameter.POSITIONAL_ONLY
+
+
 def _functions(owner: type) -> Iterator[Callable[..., Any]]:
     for base in owner.__mro__:
         if base.__module__.partition(".")[0] == "ltr8":

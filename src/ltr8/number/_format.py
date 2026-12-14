@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 
-def format_float(value: float) -> str:
+def format_float(value: float, /) -> str:
     """
     ``value`` as a text that reads back to it. A finite one is written as ``repr`` writes it, which
     is a number of RFC 8259. A NaN is ``.nan``, and an infinity ``+.inf`` or ``-.inf``, which a
