@@ -1,0 +1,180 @@
+# ltr8-number — a number's text, RFC 8259 and wider forms
+
+A Python library, `ltr8.number`. It depends on nothing. Every module but `__init__.py` is private:
+
+| File | What it holds |
+|---|---|
+| `_patterns.py` | The grammar of each format, as two regular expressions: one of a whole text, and one of the longest prefix that a text of the format may begin with |
+| `_grammar.py` | `NumberGrammar`: its options, the length of a text, the refusal of its form, and the reads to a form |
+| `_forms.py` | The forms and their values, `Complex`, and the one way to an exact `Decimal` |
+| `_parser.py` | `NumberParser`: its options, and the reads to a value |
+| `_bounds.py` | The bounds and the step |
+| `_exact.py` | Arithmetic on an exact value, in integers alone, and its rounding to a float |
+| `_errors.py`, `_format.py`, `_utf8_length.py` | The refusals, a float's text, and a length in UTF-8 against a limit |
+
+**The port judges a text by its own grammar, and by no parser of Python's.** `int`, `float` and
+`Decimal` each admit what the grammar does not: space around a number, the digits of every script,
+`1.` and `inf`. They are called only on a text already judged, to make its value. `re` is the engine
+of the grammar, with every digit written as `[0-9]`.
+
+`README.md` is the account a consumer reads. Outstanding work is the hub's issues, and this
+repository keeps no list of its own.
+
+This repository is the Python port of the ltr8-number project, one library in several languages,
+managed from its hub, `../ltr8-number`
+([ltr8-io/ltr8-number](https://github.com/ltr8-io/ltr8-number)), whose `CLAUDE.md` describes the
+flow across repositories. The hub holds what every port shares:
+
+- the issues, for every port: this repository takes none;
+- `conformance/cases/`, the conformance suite, whose `README.md` is the contract of what every port
+  answers. The tests here read it at the hub commit `SUITE_PIN` names;
+- `docs/surface.md`, each public name in each language;
+- `docs/differences.md`, the differences between ports that are deliberate. This port has none that
+  changes an answer, and lacks no capability;
+- `docs/releasing.md`, the rules every release keeps.
+
+Three of the project's rules bear on every change here:
+
+- **No port is the reference.** The standards are, and the hub's contract. What another port answers
+  settles nothing.
+- **A change starts from an issue at the hub**, which a commit and a pull request name as
+  `Refs ltr8-io/ltr8-number#N` and never close. Issues are off in this repository, and third parties
+  cannot open pull requests here (`CONTRIBUTING.md`).
+- **The version is the project's**, in lockstep with every port.
+
+## Build
+
+**This list is the CI job, in order** (`.github/workflows/ci.yml`).
+
+```bash
+python -m pip install --upgrade pip  # a dependency group needs pip 25.1 or later
+python -m pip install --group dev
+ruff check
+ruff format --check
+mypy                                 # --strict, over src and tests
+scripts/fetch-suite.sh               # the conformance suite, into .suite/, at SUITE_PIN
+pytest
+python -m build
+twine check --strict dist/*
+scripts/smoke.sh                     # installs the wheel into a fresh environment, imports it
+```
+
+CI runs the job on Python 3.11, the oldest `pyproject.toml` admits, and on the newest released line,
+3.15.
+
+- The tests run against `src/`, with nothing installed. `scripts/smoke.sh` takes the one wheel in
+  `dist/`, so `dist/` holds only what the build just left there.
+- `scripts/fetch-suite.sh` takes the suite from the sibling checkout `../ltr8-number` where that
+  holds the commit, and otherwise from GitHub, with no token. A suite that is not fetched, or is of
+  another commit, fails the tests and is never skipped.
+- `LTR8_HUB_NUMBER` names another checkout of the hub to read the cases of, so that a change to the
+  suite is tried before the pin moves. With it, the hub's `ltr8cases.py plant` shows that the reader
+  finds a fault: give `--out` a directory `conformance/cases` within the one it names.
+
+## Shipping a change
+
+Every change reaches `main` through a pull request, prose included.
+
+1. The change serves an issue at the hub, unless it is of prose alone. It is made on a branch from
+   an up-to-date `main`.
+2. A fix starts from its test, seen to fail without it.
+3. The whole of Build passes on Python 3.11 and on 3.15, each in an environment of its own.
+4. `README.md` and the Invariants below are true of the branch, and `CHANGELOG.md` has what a user
+   sees, under `## Unreleased`.
+5. Each commit and the pull request name the issue as `Refs ltr8-io/ltr8-number#N`, never with a
+   closing keyword.
+6. A CI result is believed only once its run is matched to the head commit by its SHA
+   (`gh run list --commit <sha>`).
+7. A pull request of code is read by someone who did not write it. The manager merges it, with a
+   merge commit, and deletes its branch.
+
+## Releasing
+
+None has been made. A version published on PyPI is permanent, and no version is set anywhere until
+the owner has agreed it. `version` in `pyproject.toml` is a placeholder, `0.0.0.dev0`, and the
+classifier `Private :: Do Not Upload` has PyPI refuse the package.
+
+1. Before the first tag, the owner makes the environment `pypi` in this repository, with themselves
+   as required reviewer and the tags `v*` alone admitted, and a pending trusted publisher on PyPI:
+   owner `ltr8-io`, repository `ltr8-number-python`, workflow `release.yml`, environment `pypi`.
+   Without the environment the workflow would wait for nobody.
+2. A pull request sets `version`, in PEP 440's spelling, gives the changelog's section its version
+   and day, and, the first time, removes the classifier and gives the README its install line. On
+   the owner's word its merge commit is tagged `v<version>`.
+3. The tag runs `.github/workflows/release.yml`. It refuses a tag that is not the version or is not
+   on `main`, runs the CI job on Python 3.11, and waits at the environment for the owner, whose
+   approval publishes.
+4. A pull request sets `version` to the next development version.
+
+## Conventions
+
+- Python 3.11, and no runtime dependency. The dev tools are the `dev` dependency group, each pinned
+  exactly.
+- `ltr8` is a namespace package, with no `src/ltr8/__init__.py`.
+- **A comment says why, never what.** Present tense, current contract. The public surface is the one
+  place a docstring says what.
+- A behaviour is pinned by a test that asserts results exactly.
+- No control character, bidirectional control or lone surrogate in source or tests, nor a digit
+  beyond ASCII: an escape.
+- An internal contradiction is an explicit `raise AssertionError(...)`, never an `assert` statement
+  in `src/`, which `python -O` strips.
+- 100 columns, prose and code, tables and URLs excepted. `ruff format` wraps no comment.
+
+## Invariants
+
+Each is easy to break silently; the test that holds it is named.
+
+- **Every case of the suite passes**, 5,692 at the pin, with none skipped and the count of each
+  format asserted (`test_conformance_suite.py`). Each is asked of the read that raises, of the one
+  that answers None, and of a range of a larger text. A bound is given as a `Decimal`, and again as
+  an `int` where it is one. A case is never changed to fit the port.
+- **The suite's reader passes over nothing it does not know** (`test_suite_reader.py`).
+  `suite_reader.py` knows nothing of numbers, so that another port can take it.
+- **What surrounds a read changes no answer**: not a `decimal` context of one digit that traps every
+  signal, nor `sys.set_int_max_str_digits` at its least
+  (`test_conformance_suite.py::test_answers_alike_whatever_surrounds_it`, which runs the whole suite
+  so). So an integer of many digits goes through `digits_to_int` and never `int(text)`, and no
+  arithmetic is done on a `Decimal`: its constructor, `copy_abs` and comparison with zero take no
+  context, where `+`, `%` and `abs` do.
+- **A refusal's index is where the longest prefix that the format admits ends.** The two expressions
+  of a format agree on every text of four characters, under every setting of the switches
+  (`test_patterns.py`). A change to one is a change to both.
+- **A digit is one of ASCII's ten.** `\d` and `str.isdigit` take others, and the suite at the pin
+  would not show it (`test_refusals.py`).
+- **`re` holds nothing for each character of a text**, since a run of digits is possessive
+  (`test_patterns.py::test_holds_nothing_for_each_character`). A scan has no limit of length, and
+  otherwise would hold over 60 bytes for each separator.
+- **No read copies the rest of a larger text** (`test_ranges.py::test_copies_nothing_of_the_rest`).
+  A slice in place of `pos` makes the scan of a document take the square of its length.
+- **`pos` and `endpos` are held to the text as `re` holds them** (`test_ranges.py`).
+- **An exponent past the ends in `_exact.py` is held as one at the end**, which changes no
+  comparison, no multiple and no float (`test_exact.py`). A bound of another greatest size moves the
+  ends.
+- **A binary32 is rounded once, from the exact value** (`test_exact.py`). `struct.pack("f", …)` of a
+  `float` rounds a second time.
+- **A form answers as the parser of its grammar does.** `exact_decimal` is the one way to a
+  `Decimal`, for a read, a form and each part of a complex number, and holds it to the grammar's
+  `max_length` before it is built (`test_values.py`). So a form is made by a grammar alone.
+- **A `Decimal` that is zero has no sign, and no exponent above 0** (`test_values.py`).
+- **A refusal holds neither the text nor the document it is part of**, and pickles and copies whole,
+  with what a caller added (`test_refusals.py`). An exception that does not pickle breaks the pool
+  of the process that raises it.
+- **A `float`, a `bool` or a `Fraction` is no bound, and a switch is a `bool`** (`test_options.py`).
+- **The public surface is exactly what `test_surface.py` lists.**
+- **The README's examples answer as they are written** (`test_readme.py`).
+
+## Its design in Python
+
+These are this port's own choices, in Python's idiom.
+
+- The value is the host's: `int`, `float`, `decimal.Decimal`, `fractions.Fraction`. `Complex` is our
+  own, since Python's `complex` is of two floats.
+- A text is a `str`, and an index and `pos` count code points. Bytes are a `TypeError`.
+- The reasons are the suite's strings, and a constraint is the name its option is passed by.
+- `try_` answers None, for every read, and only for a refusal: a wrong type still raises.
+- `is_valid` is of a `number` alone. For another form, `try_` answers it.
+- A form is not told apart by a field, since `match` and `isinstance` do it, and a type checker
+  follows them.
+- `SpecialValueForm` has no `to_decimal`, so a type checker has the caller settle it first. No form
+  reads a decimal on to an `int`: `int(form.to_decimal())` would drop a fraction, which the caller
+  has to mean.

@@ -1,0 +1,484 @@
+"""
+The project's conformance suite, the hub's ``conformance/cases/`` at the commit ``SUITE_PIN`` names,
+which ``scripts/fetch-suite.sh`` brings into ``.suite/``.
+
+There is a test for each file of the suite, which fails with every case of it that failed, and tests
+of the suite as a whole. A suite that is not fetched, or is of another commit, fails them all.
+``LTR8_HUB_NUMBER`` names a checkout of the hub to read in place of ``.suite/``, so that a change of
+the suite is tried before the pin moves.
+"""
+
+from __future__ import annotations
+
+import decimal
+import math
+import os
+import re
+import struct
+import sys
+from collections import Counter
+from collections.abc import Callable, Iterator
+from dataclasses import replace
+from decimal import Decimal
+from functools import cache, partial
+from pathlib import Path
+from typing import Any, TypeAlias
+
+import pytest
+
+from ltr8.number import (
+    BasedIntegerForm,
+    ComplexForm,
+    FloatForm,
+    IntegerForm,
+    NumberConstraintError,
+    NumberForm,
+    NumberGrammar,
+    NumberParser,
+    NumberSyntaxError,
+    RationalForm,
+    SpecialValueForm,
+    format_float,
+)
+from tests.suite_reader import (
+    Accepted,
+    Broken,
+    Case,
+    Family,
+    Format,
+    NoParser,
+    Refused,
+    Shape,
+    Written,
+    read_suite,
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# The cases of each format at the commit pinned, so that a moved pin shows what it brings.
+COUNTS = {
+    "binary32": 557,
+    "binary64": 658,
+    "binary64-text": 3,
+    "complex": 195,
+    "decimal": 611,
+    "hex-float": 445,
+    "hex-float32": 425,
+    "int64": 538,
+    "integer": 560,
+    "number": 1_449,
+    "rational": 150,
+    "scan": 101,
+}
+LONE_SURROGATES = 7
+
+SIGNALS = [
+    decimal.Clamped,
+    decimal.DivisionByZero,
+    decimal.FloatOperation,
+    decimal.Inexact,
+    decimal.InvalidOperation,
+    decimal.Overflow,
+    decimal.Rounded,
+    decimal.Subnormal,
+    decimal.Underflow,
+]
+BOUNDS = ("min", "exclusive_min", "max", "exclusive_max", "multiple_of")
+
+
+# What the hub's README says of each format.
+
+
+def _matching(pattern: str) -> Shape:
+    expression = re.compile(pattern)
+    return lambda value: isinstance(value, str) and expression.fullmatch(value) is not None
+
+
+def _is_bool(value: Any) -> bool:
+    return isinstance(value, bool)
+
+
+def _is_int(value: Any) -> bool:
+    return type(value) is int
+
+
+def _is_object(*required: str, optional: tuple[str, ...] = ()) -> Shape:
+    """An object of those keys, whose values are strings and integers."""
+    return lambda value: (
+        isinstance(value, dict)
+        and set(required) <= value.keys() <= {*required, *optional}
+        and all(isinstance(item, str) or _is_int(item) for item in value.values())
+    )
+
+
+_NUMBER_FORMS = {
+    "integer": _is_object("kind", "digits", "value", optional=("sign",)),
+    "based-integer": _is_object("kind", "radix", "digits", "value", optional=("sign",)),
+    "float": _is_object(
+        "kind",
+        "unscaled",
+        "scale",
+        optional=("sign", "integer", "fraction", "exponent", "exponent_sign"),
+    ),
+    "special-value": _is_object("kind", "special", optional=("sign",)),
+}
+
+
+def _is_number_form(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and value.get("kind") in _NUMBER_FORMS
+        and _NUMBER_FORMS[value["kind"]](value)
+    )
+
+
+_INTEGER = _matching(r"-?(?:0|[1-9][0-9]*)")
+_BITS64 = _matching(r"[0-9a-f]{16}")
+_BITS32 = _matching(r"[0-9a-f]{8}")
+_BOUND = _matching(r"-?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?")
+
+_GRAMMAR: dict[str, Shape] = {
+    "allow_plus_sign": _is_bool,
+    "allow_leading_point": _is_bool,
+    "allow_separators": _is_bool,
+    "allow_radix_prefixes": _is_bool,
+    "allow_special_values": _is_bool,
+    "min_length": _is_int,
+    "max_length": _is_int,
+}
+_LENGTHS = frozenset({"min_length", "max_length"})
+_MALFORMED = {"CHARACTER": True, "END": True}
+
+
+def _formed(value: Shape) -> Format:
+    return Format(value, _GRAMMAR, _MALFORMED, _LENGTHS, defaults=frozenset({"max_length"}))
+
+
+def _typed(value: Shape, *reasons: str, switch: str | None = None) -> Format:
+    options = {**_GRAMMAR, **dict.fromkeys(BOUNDS, _BOUND)}
+    if switch is not None:
+        options[switch] = _is_bool
+    return Format(
+        value,
+        options,
+        {**_MALFORMED, **dict.fromkeys(reasons, True)},
+        _LENGTHS | set(BOUNDS),
+        defaults=frozenset({"max_length"}),
+    )
+
+
+FORMATS = {
+    "number": _formed(_is_number_form),
+    "scan": Format(_is_object("end"), _GRAMMAR, _MALFORMED),
+    "rational": _formed(_is_object("numerator", "denominator", optional=("sign",))),
+    "complex": _formed(
+        _is_object("imaginary", optional=("real_sign", "real", "imaginary_sign")),
+    ),
+    "int64": _typed(
+        _INTEGER, "DECIMAL", "SPECIAL_VALUE", "RANGE", switch="allow_integral_decimals"
+    ),
+    "integer": _typed(_INTEGER, "DECIMAL", "SPECIAL_VALUE", switch="allow_integral_decimals"),
+    "decimal": _typed(_is_object("unscaled", "exponent"), "SPECIAL_VALUE"),
+    "binary64": _typed(_BITS64, "RANGE", switch="refuse_overflow"),
+    "binary32": _typed(_BITS32, "RANGE", switch="refuse_overflow"),
+    "hex-float": _typed(_BITS64, "RANGE", switch="refuse_overflow"),
+    "hex-float32": _typed(_BITS32, "RANGE", switch="refuse_overflow"),
+    "binary64-text": Format(_BITS64, reads=False, writes=True),
+}
+
+
+# What the library answers, as the suite states it.
+
+
+def _written_out(value: int) -> str:
+    return str(Decimal(value))
+
+
+def _present(**parts: str | int | None) -> dict[str, str | int]:
+    return {name: part for name, part in parts.items() if part is not None}
+
+
+def _number_form(form: NumberForm) -> Any:
+    match form:
+        case IntegerForm():
+            return _present(
+                kind="integer", sign=form.sign, digits=form.digits, value=_written_out(form.value)
+            )
+        case BasedIntegerForm():
+            return _present(
+                kind="based-integer",
+                sign=form.sign,
+                radix=form.radix,
+                digits=form.digits,
+                value=_written_out(form.value),
+            )
+        case FloatForm():
+            return _present(
+                kind="float",
+                sign=form.sign,
+                integer=form.integer,
+                fraction=form.fraction,
+                exponent=form.exponent,
+                exponent_sign=form.exponent_sign,
+                unscaled=_written_out(form.unscaled),
+                scale=form.scale,
+            )
+        case SpecialValueForm():
+            return _present(kind="special-value", sign=form.sign, special=form.special)
+
+
+def _rational_form(form: RationalForm) -> Any:
+    return _present(sign=form.sign, numerator=form.numerator, denominator=form.denominator)
+
+
+def _complex_form(form: ComplexForm) -> Any:
+    return _present(
+        real_sign=form.real_sign, real=form.real, imaginary_sign=form.imag_sign, imaginary=form.imag
+    )
+
+
+def _integer(value: int) -> Any:
+    assert type(value) is int
+    return _written_out(value)
+
+
+def _decimal(value: Decimal) -> Any:
+    sign, digits, exponent = value.as_tuple()
+    unscaled = "".join(map(str, digits))
+    # A zero of a sign would show here as "-0", which the suite never states.
+    return {"unscaled": f"{'-' if sign else ''}{unscaled}", "exponent": str(exponent)}
+
+
+def _binary64(value: float) -> Any:
+    return struct.pack(">d", value).hex()
+
+
+def _binary32(value: float) -> Any:
+    packed = struct.pack(">f", value)
+    (held,) = struct.unpack(">f", packed)
+    assert held == value or math.isnan(value), f"{value!r} is no binary32"
+    return packed.hex()
+
+
+Read: TypeAlias = Callable[[str, int, int], Any]
+"""A read of a text, from an index to an index."""
+
+
+def _reads(case: Case) -> Iterator[tuple[str, Read, Read, Callable[[Any], Any]]]:
+    """
+    Each read the library has for the case's format, made with its options: its name, the read that
+    raises, the one that answers None, and what makes its answer the suite's.
+    """
+    in_grammar = {name: value for name, value in case.options.items() if name in _GRAMMAR}
+    grammar = NumberGrammar(**in_grammar)
+    match case.format:
+        case "number":
+            yield "parse", grammar.parse, grammar.try_parse, _number_form
+        case "rational":
+            yield (
+                "parse_rational",
+                grammar.parse_rational,
+                grammar.try_parse_rational,
+                _rational_form,
+            )
+        case "complex":
+            yield "parse_complex", grammar.parse_complex, grammar.try_parse_complex, _complex_form
+        case "scan":
+            yield "scan", grammar.scan, grammar.try_scan, lambda end: {"end": end}
+        case _:
+            for parser in _parsers(case, grammar):
+                yield from _typed_reads(case.format, parser)
+
+
+def _typed_reads(
+    name: str, parser: NumberParser
+) -> Iterator[tuple[str, Read, Read, Callable[[Any], Any]]]:
+    match name:
+        case "int64":
+            yield "parse_int64", parser.parse_int64, parser.try_parse_int64, _integer
+        case "integer":
+            yield "parse_int", parser.parse_int, parser.try_parse_int, _integer
+        case "decimal":
+            yield "parse_decimal", parser.parse_decimal, parser.try_parse_decimal, _decimal
+        case "binary64":
+            yield "parse_float", parser.parse_float, parser.try_parse_float, _binary64
+        case "binary32":
+            yield "parse_float32", parser.parse_float32, parser.try_parse_float32, _binary32
+        case "hex-float":
+            yield "parse_hex_float", parser.parse_hex_float, parser.try_parse_hex_float, _binary64
+        case "hex-float32":
+            yield (
+                "parse_hex_float32",
+                parser.parse_hex_float32,
+                parser.try_parse_hex_float32,
+                _binary32,
+            )
+        case _:
+            raise AssertionError(f"no read is asked of {name}")
+
+
+def _parsers(case: Case, grammar: NumberGrammar) -> Iterator[NumberParser]:
+    """The case's parser, its bounds each a ``Decimal``, and again with those an ``int`` can be."""
+    options = {name: value for name, value in case.options.items() if name not in _GRAMMAR}
+    bounds = {name: text for name, text in options.items() if name in BOUNDS}
+    yield NumberParser(grammar, **options | {name: Decimal(text) for name, text in bounds.items()})
+    whole = {name: int(Decimal(t)) for name, t in bounds.items() if re.fullmatch("-?[0-9]+", t)}
+    if whole:
+        decimals = {name: Decimal(text) for name, text in bounds.items()}
+        yield NumberParser(grammar, **options | decimals | whole)
+
+
+# A case is asked of its text alone, and of its text in a larger one that goes on as a number does
+# on either side, and whose length in UTF-8 is not its length.
+_BEFORE = "\N{GREEK SMALL LETTER PI} = 1"
+_AFTER = "0_\N{GRINNING FACE}"
+
+
+def judge(case: Case) -> list[str]:
+    """What the library answers that the case does not state, a line for each entry point."""
+    if isinstance(case.outcome, Written):
+        (value,) = struct.unpack(">d", bytes.fromhex(case.value))
+        text = format_float(value)
+        return [] if text == case.outcome.text else [f"format_float: {text!a}"]
+    if isinstance(case.outcome, NoParser):
+        try:
+            made = [name for name, *_ in _reads(case)]
+        except ValueError:
+            return []
+        return [f"{name}: the options make a parser" for name in made]
+    if case.text is None:
+        raise AssertionError(f"{case.id} has no text")
+    text = case.text
+    failures: list[str] = []
+    for name, read, attempt, stated in _reads(case):
+        expected = _expected(case, 0)
+        answer = _answer(read, stated, text, 0, len(text))
+        if answer != expected:
+            failures.append(f"{name}: {answer}, and not {expected}")
+        larger, start = _BEFORE + text + _AFTER, len(_BEFORE)
+        expected = _expected(case, start)
+        answer = _answer(read, stated, larger, start, start + len(text))
+        if answer != expected:
+            failures.append(f"{name} in a larger text: {answer}, and not {expected}")
+        tried = _answer(attempt, partial(_or_none, stated), text, 0, len(text))
+        wanted = _expected(case, 0) if isinstance(case.outcome, Accepted) else ("read", None)
+        if tried != wanted:
+            failures.append(f"try_{name}: {tried}, and not {wanted}")
+    if case.format == "number":
+        valid = NumberGrammar(**case.options).is_valid(text)
+        if valid is not isinstance(case.outcome, Accepted):
+            failures.append(f"is_valid: {valid}")
+    return failures
+
+
+def _or_none(stated: Callable[[Any], Any], answer: Any) -> Any:
+    return None if answer is None else stated(answer)
+
+
+def _expected(case: Case, start: int) -> tuple[object, ...]:
+    match case.outcome:
+        case Refused(reason, index):
+            assert index is not None
+            return ("refused", reason, index + start)
+        case Broken(constraint):
+            return ("broken", constraint)
+        case Accepted(value):
+            if case.format == "scan":
+                return ("read", {"end": value["end"] + start})
+            return ("read", value)
+    raise AssertionError(f"{case.id} states no answer to a read")
+
+
+def _answer(
+    read: Read, stated: Callable[[Any], Any], text: str, pos: int, endpos: int
+) -> tuple[object, ...]:
+    try:
+        return ("read", stated(read(text, pos, endpos)))
+    except NumberSyntaxError as error:
+        return ("refused", error.reason, error.index)
+    except NumberConstraintError as error:
+        return ("broken", error.constraint)
+    except Exception as error:  # whatever else is raised fails the case, and not the run
+        return ("raised", repr(error))
+
+
+# The suite, read once.
+
+
+@cache
+def _suite() -> dict[str, Family]:
+    other = os.environ.get("LTR8_HUB_NUMBER")
+    if other is not None:
+        return read_suite(Path(other) / "conformance" / "cases", FORMATS)
+    fetched = ROOT / ".suite" / "PIN"
+    pin = (ROOT / "SUITE_PIN").read_text(encoding="ascii")
+    if not fetched.is_file() or fetched.read_text(encoding="ascii") != pin:
+        missing = "the suite is not fetched at the commit of SUITE_PIN: run scripts/fetch-suite.sh"
+        return {"": Family(faults=[missing])}
+    return read_suite(ROOT / ".suite" / "cases", FORMATS)
+
+
+@pytest.mark.parametrize("file", _suite(), ids=lambda file: file or "suite")
+def test_answers_every_case(file: str) -> None:
+    family = _suite()[file]
+    failures = [f"fault: {fault}" for fault in family.faults]
+    for case in family.cases:
+        failures += [f"{case.id}: {failure}" for failure in judge(case)]
+    if failures:
+        pytest.fail(f"{file}\n" + "\n".join(failures), pytrace=False)
+
+
+def test_answers_alike_whatever_surrounds_it() -> None:
+    # Every signal of ``decimal`` raises, and its context holds one digit and no exponent.
+    context = decimal.Context(
+        prec=1, rounding=decimal.ROUND_UP, Emin=0, Emax=0, capitals=0, clamp=1, traps=SIGNALS
+    )
+    digits = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(sys.int_info.str_digits_check_threshold)
+    try:
+        with decimal.localcontext(context):
+            failed = [
+                case.id for family in _suite().values() for case in family.cases if judge(case)
+            ]
+    finally:
+        sys.set_int_max_str_digits(digits)
+    assert failed == []
+
+
+def test_asks_every_case_there_is() -> None:
+    cases = [case for family in _suite().values() for case in family.cases]
+    assert Counter(case.format for case in cases) == COUNTS
+    assert len(cases) == 5_692
+    # The port lacks no capability, so it skips none of the cases that mark one.
+    marked = Counter(mark for case in cases for mark in case.capabilities)
+    assert marked == {"lone_surrogates": LONE_SURROGATES}
+
+
+def test_finds_a_wrong_answer() -> None:
+    """Each kind of statement, made wrong in a case of each format, fails that case."""
+    asked = set()
+    for family in _suite().values():
+        for case in family.cases:
+            kind = (case.format, type(case.outcome))
+            if kind not in asked:
+                asked.add(kind)
+                assert judge(case) == []
+                assert judge(_made_wrong(case))
+    assert len(asked) == 4 * 10 + 3 + 1
+
+
+def _made_wrong(case: Case) -> Case:
+    match case.outcome:
+        case Refused(reason, index):
+            assert index is not None
+            return replace(case, outcome=Refused(reason, index + 1))
+        case Broken(constraint):
+            other = "min_length" if constraint == "max_length" else "max_length"
+            return replace(case, outcome=Broken(other))
+        case NoParser():
+            return replace(case, options={})
+        case Accepted(value):
+            wrong = {"end": value["end"] + 1} if case.format == "scan" else "no answer"
+            return replace(case, outcome=Accepted(wrong, None))
+        case Written(text):
+            return replace(case, outcome=Written(text + "0"))
