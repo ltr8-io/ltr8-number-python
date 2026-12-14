@@ -43,7 +43,10 @@ class _Pieces:
     """
 
     def __init__(self, switches: Switches) -> None:
-        self._more = "(?:_{0}++)*+" if switches.separators else ""
+        # The group opens with a look-ahead for ``_`` and a digit, so that its body fails where it
+        # starts and never part-way: a possessive group whose body fails part-way does not go back
+        # in a fault of CPython 3.11.0 to 3.11.4, and ``1_`` there is read as if it ended in ``_``.
+        self._more = "(?:(?=_{0})_{0}++)*+" if switches.separators else ""
         self._separator = "_?" if switches.separators else ""
         self.sign = "[-+]" if switches.plus_sign else "-"
         self.digits = self.run(_DIGIT)

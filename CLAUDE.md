@@ -61,7 +61,9 @@ scripts/smoke.sh                     # installs the wheel into a fresh environme
 ```
 
 CI runs the job on Python 3.11, the oldest `pyproject.toml` admits, and on the newest released line,
-3.15.
+3.15. `3.11` there is the newest patch: the runner `ubuntu-26.04` is offered nothing older than
+3.11.15 by `actions/setup-python`, whose manifest is `actions/python-versions`, so CI cannot see a
+fault of CPython 3.11.0 to 3.11.4. Run the tests by hand on 3.11.4 before a change to a pattern.
 
 - The tests run against `src/`, with nothing installed. `scripts/smoke.sh` takes the one wheel in
   `dist/`, so `dist/` holds only what the build just left there.
@@ -146,6 +148,12 @@ Each is easy to break silently; the test that holds it is named.
   (`test_patterns.py`). A change to one is a change to both.
 - **A digit is one of ASCII's ten.** `\d` and `str.isdigit` take others, and the suite at the pin
   would not show it (`test_refusals.py`).
+- **A possessive group never fails part-way.** CPython 3.11.0 to 3.11.4 has a fault in `re`: a
+  possessive group whose body fails part-way does not go back, and `1_` is read as if it ended in
+  `_`. The group of separators opens with a look-ahead for `_` and a digit, so that its body fails
+  where it starts. It costs about 1.8 times the time of a run of separators, and no memory. The
+  patterns are held to plain ones, on each Python and under every setting of the switches
+  (`test_patterns.py::test_a_pattern_with_a_possessive_repeat_matches_as_one_with_none_does`).
 - **`re` holds nothing for each character of a text**, since a run of digits is possessive
   (`test_patterns.py::test_holds_nothing_for_each_character`). A scan has no limit of length, and
   otherwise would hold over 60 bytes for each separator.

@@ -5,6 +5,7 @@ with. The suite holds ``whole`` to the hub's grammar.
 """
 
 import itertools
+import re
 import sys
 import tracemalloc
 from collections.abc import Callable
@@ -77,3 +78,49 @@ def test_holds_nothing_for_each_character(unit: str) -> None:
         assert peak < 20_000
     assert grammar.scan(text) == len(text)
     assert sys.getsizeof(text) > 200_000
+
+
+# The characters that matter: a digit, a separator, a point, an exponent, a sign, and each format's.
+SHORT = {"number": "1_.e+-", "rational": "1_./e+-", "complex": "1_.ej+-", "hex-float": "1_.xpf+-"}
+
+
+def _plain(pattern: re.Pattern[str]) -> re.Pattern[str]:
+    """The same pattern with no possessive repeat, which goes back as every other does."""
+    return re.compile(pattern.pattern.replace("++", "+").replace("*+", "*"))
+
+
+@pytest.mark.parametrize("name", FORMATS)
+def test_a_pattern_with_a_possessive_repeat_matches_as_one_with_none_does(name: str) -> None:
+    # CPython 3.11.0 to 3.11.4 has a fault in ``re``: a possessive group whose body fails part-way
+    # does not go back, so ``(?:_[0-9]++)*+`` read ``1_`` to its end. The patterns are held to plain
+    # ones, on each Python, under every setting of the switches, over every short text of the
+    # characters that make a difference. A plain pattern has the one answer the possessive one has,
+    # since the next character settles every choice.
+    make = FORMATS[name][0]
+    texts = [
+        "".join(text) for size in range(7) for text in itertools.product(SHORT[name], repeat=size)
+    ]
+    count = 0
+    for setting in itertools.product([False, True], repeat=5):
+        whole, opening = make(Switches(*setting))
+        plain_whole, plain_opening = _plain(whole), _plain(opening)
+        for text in texts:
+            found, expected = whole.fullmatch(text), plain_whole.fullmatch(text)
+            assert (found is None) == (expected is None), (setting, text)
+            if found is not None and expected is not None:
+                assert found.span() == expected.span()
+                assert found.groupdict() == expected.groupdict(), (setting, text)
+            begun, wanted = opening.match(text), plain_opening.match(text)
+            assert begun is not None
+            assert wanted is not None
+            assert begun.end() == wanted.end(), (setting, text)
+            count += 1
+    assert count == 32 * len(texts)
+    if name == "number":
+        # The pair that the fault gets wrong: a separator that no digit follows.
+        whole, opening = make(Switches(False, False, True, False, False))
+        assert whole.fullmatch("1_") is None
+        assert whole.fullmatch("1_1") is not None
+        found = opening.match("1_")
+        assert found is not None
+        assert found.end() == 2
