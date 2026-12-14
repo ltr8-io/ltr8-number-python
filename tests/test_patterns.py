@@ -80,8 +80,24 @@ def test_holds_nothing_for_each_character(unit: str) -> None:
     assert sys.getsizeof(text) > 200_000
 
 
-# The characters that matter: a digit, a separator, a point, an exponent, a sign, and each format's.
-SHORT = {"number": "1_.e+-", "rational": "1_./e+-", "complex": "1_.ej+-", "hex-float": "1_.xpf+-"}
+# The texts that tell a possessive group from a plain one: each is a prefix and every text of an
+# alphabet of that size at most. The characters that matter are a digit, a separator, a point, an
+# exponent, a sign, and each format's own. A prefix puts the digits of a base, which a format that
+# has no radix prefixes cannot read, and the texts of ``hex-float`` begin ``0x``.
+SHORT: dict[str, list[tuple[str, str, int]]] = {
+    "number": [
+        ("", "1_.e+-", 5),
+        ("0x", "1_f.", 5),
+        ("0o", "1_7.", 5),
+        ("0b", "1_0.", 5),
+    ],
+    "rational": [("", "1_./e+-", 5)],
+    "complex": [("", "1_.ej+-", 5)],
+    "hex-float": [("0x", "1_f.p+-", 5), ("", "1_.xpf+-", 4)],
+}
+# How many of the texts each format reads, over the 32 settings of the switches: a test that
+# accepts none holds nothing.
+ACCEPTED = {"number": 6668, "rational": 368, "complex": 1168, "hex-float": 1824}
 
 
 def _plain(pattern: re.Pattern[str]) -> re.Pattern[str]:
@@ -91,16 +107,19 @@ def _plain(pattern: re.Pattern[str]) -> re.Pattern[str]:
 
 @pytest.mark.parametrize("name", FORMATS)
 def test_a_pattern_with_a_possessive_repeat_matches_as_one_with_none_does(name: str) -> None:
-    # CPython 3.11.0 to 3.11.4 has a fault in ``re``: a possessive group whose body fails part-way
-    # does not go back, so ``(?:_[0-9]++)*+`` read ``1_`` to its end. The patterns are held to plain
-    # ones, on each Python, under every setting of the switches, over every short text of the
-    # characters that make a difference. A plain pattern has the one answer the possessive one has,
-    # since the next character settles every choice.
+    # CPython 3.11.0 to 3.11.4 has a fault in ``re``: a possessive group whose body fails at or
+    # after a repeat does not go back, and ``(?:_[0-9]++)*+`` read ``1__`` as ending at its end and
+    # ``1_.5`` as a number. The patterns are held to plain ones, on each Python, under every
+    # setting of the switches. A plain pattern has the one answer the possessive one has, since the
+    # next character settles every choice.
     make = FORMATS[name][0]
     texts = [
-        "".join(text) for size in range(7) for text in itertools.product(SHORT[name], repeat=size)
+        prefix + "".join(text)
+        for prefix, characters, size in SHORT[name]
+        for length in range(size + 1)
+        for text in itertools.product(characters, repeat=length)
     ]
-    count = 0
+    count = accepted = 0
     for setting in itertools.product([False, True], repeat=5):
         whole, opening = make(Switches(*setting))
         plain_whole, plain_opening = _plain(whole), _plain(opening)
@@ -110,17 +129,20 @@ def test_a_pattern_with_a_possessive_repeat_matches_as_one_with_none_does(name: 
             if found is not None and expected is not None:
                 assert found.span() == expected.span()
                 assert found.groupdict() == expected.groupdict(), (setting, text)
+                accepted += 1
             begun, wanted = opening.match(text), plain_opening.match(text)
             assert begun is not None
             assert wanted is not None
             assert begun.end() == wanted.end(), (setting, text)
             count += 1
     assert count == 32 * len(texts)
+    assert accepted == ACCEPTED[name]
     if name == "number":
-        # The pair that the fault gets wrong: a separator that no digit follows.
+        # The two that the fault gets wrong: a separator after a separator, and one before a point.
         whole, opening = make(Switches(False, False, True, False, False))
-        assert whole.fullmatch("1_") is None
-        assert whole.fullmatch("1_1") is not None
-        found = opening.match("1_")
-        assert found is not None
-        assert found.end() == 2
+        assert whole.fullmatch("1_.5") is None
+        assert whole.fullmatch("1_1.5") is not None
+        for text, end in (("1__", 2), ("1_.5", 2), ("1_", 2)):
+            found = opening.match(text)
+            assert found is not None
+            assert found.end() == end, text

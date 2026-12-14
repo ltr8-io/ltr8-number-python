@@ -43,10 +43,11 @@ class _Pieces:
     """
 
     def __init__(self, switches: Switches) -> None:
-        # The group opens with a look-ahead for ``_`` and a digit, so that its body fails where it
-        # starts and never part-way: a possessive group whose body fails part-way does not go back
-        # in a fault of CPython 3.11.0 to 3.11.4, and ``1_`` there is read as if it ended in ``_``.
-        self._more = "(?:(?=_{0})_{0}++)*+" if switches.separators else ""
+        # Nothing in the body of a possessive group may fail at or after a repeat: in a fault of
+        # CPython 3.11.0 to 3.11.4 the group does not go back, and ``1__`` is refused at the wrong
+        # index and ``1_.5`` is read. Here the body fails at the digit that follows ``_``, before
+        # its repeat. A look-ahead that holds a repeat fails in the same way.
+        self._more = "(?:_{0}{0}*+)*+" if switches.separators else ""
         self._separator = "_?" if switches.separators else ""
         self.sign = "[-+]" if switches.plus_sign else "-"
         self.digits = self.run(_DIGIT)
