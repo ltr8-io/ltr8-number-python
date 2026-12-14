@@ -48,7 +48,7 @@ def _span(text: str, pos: int, endpos: int) -> tuple[int, int]:
     """
     if not isinstance(text, str):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
-    size = len(text)
+    size = str.__len__(text)
     start = min(max(index(pos), 0), size)
     return start, max(min(index(endpos), size), start)
 
