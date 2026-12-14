@@ -437,12 +437,10 @@ def test_answers_alike_whatever_surrounds_it() -> None:
     sys.set_int_max_str_digits(sys.int_info.str_digits_check_threshold)
     try:
         with decimal.localcontext(context):
-            failed = [
-                case.id for family in _suite().values() for case in family.cases if judge(case)
-            ]
+            passed = [not judge(case) for family in _suite().values() for case in family.cases]
     finally:
         sys.set_int_max_str_digits(digits)
-    assert failed == []
+    assert passed == [True] * sum(COUNTS.values())
 
 
 def test_asks_every_case_there_is() -> None:
