@@ -58,20 +58,20 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # The cases of each format at the commit pinned, so that a moved pin shows what it brings.
 COUNTS = {
-    "binary32": 741,
-    "binary64": 858,
+    "binary32": 743,
+    "binary64": 860,
     "binary64-text": 3,
-    "complex": 387,
-    "decimal": 795,
-    "hex-float": 699,
+    "complex": 389,
+    "decimal": 797,
+    "hex-float": 701,
     "hex-float32": 679,
-    "int64": 726,
-    "integer": 758,
-    "number": 1_663,
-    "rational": 232,
+    "int64": 728,
+    "integer": 760,
+    "number": 1_665,
+    "rational": 234,
     "scan": 292,
 }
-TOTAL = 7_833
+TOTAL = 7_851
 # What the hub's README lists under The capabilities, by the number of cases that mark each.
 CAPABILITIES = {"octets": 725, "lone_surrogates": 7}
 # The port reads a ``str``, and a ``bytes`` is a ``TypeError``, so it lacks the one capability.
@@ -483,7 +483,7 @@ def test_asks_every_case_there_is() -> None:
     skipped = [case for case in cases if not _is_run(case)]
     assert len(skipped) == CAPABILITIES["octets"]
     assert all(case.octets is not None for case in skipped)
-    assert len(cases) - len(skipped) == 7_108
+    assert len(cases) - len(skipped) == 7_126
 
 
 def test_finds_a_wrong_answer() -> None:
