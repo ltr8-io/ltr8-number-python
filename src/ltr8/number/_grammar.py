@@ -58,7 +58,10 @@ def _syntax_error(text: str, at: int, end: int) -> NumberSyntaxError:
         return NumberSyntaxError(
             f"the text ends at index {at}, before the number is complete", "END", at
         )
-    return NumberSyntaxError(f"no number goes on with {text[at]!a} at index {at}", "CHARACTER", at)
+    # By ``str``'s own method: a subclass's ``__getitem__`` and ``__repr__`` are its own, and a
+    # message shows the character of the text.
+    found = str.__getitem__(text, at)
+    return NumberSyntaxError(f"no number goes on with {found!a} at index {at}", "CHARACTER", at)
 
 
 def check_switch(name: str, value: object) -> None:

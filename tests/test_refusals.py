@@ -173,3 +173,29 @@ def test_holds_the_text_by_its_traceback_alone() -> None:
     error.with_traceback(None)
     gc.collect()
     assert document() is None
+
+
+class _Odd(str):
+    """A ``str`` whose own methods say what is not so: a ``str`` subclass such as ``Markup``."""
+
+    __slots__ = ()
+
+    def __getitem__(self, key: Any) -> Any:
+        return "X" if isinstance(key, int) else _Odd("X" * len(range(*key.indices(len(self)))))
+
+    def __repr__(self) -> str:
+        return "<Odd>"
+
+
+@pytest.mark.parametrize("read", ["parse_float", "parse_int", "parse_decimal"])
+def test_a_message_shows_the_character_of_a_str_subclass_and_not_its_own(read: str) -> None:
+    with pytest.raises(NumberSyntaxError) as caught:
+        getattr(PARSER, read)(_Odd("1$"))
+    assert str(caught.value) == "no number goes on with '$' at index 1"
+    # In a part of a larger text, whose index counts from the start of the text.
+    with pytest.raises(NumberSyntaxError) as ranged:
+        getattr(PARSER, read)(_Odd("[1$]"), 1, 3)
+    assert str(ranged.value) == "no number goes on with '$' at index 2"
+    with pytest.raises(NumberSyntaxError) as scanned:
+        WIDE.scan(_Odd("1$"), 1)
+    assert str(scanned.value) == "no number goes on with '$' at index 1"
