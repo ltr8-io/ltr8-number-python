@@ -12,6 +12,7 @@ from ._bounds import Bounds
 from ._errors import NumberSyntaxError
 from ._exact import (
     Exact,
+    based_to_int,
     digits_to_int,
     int_to_decimal,
     int_to_digits,
@@ -289,7 +290,7 @@ class NumberParser:
         match = grammar._read(hex_float_format(grammar._switches), text, pos, endpos)
         _, integer, fraction, exponent_sign, exponent = match.groups()
         fraction = unseparated(fraction or "")
-        significand = int(unseparated(integer or "") + fraction, 16)
+        significand = based_to_int(unseparated(integer or "") + fraction, 16)
         power = exponent_of(exponent_sign, exponent) - 4 * len(fraction)
         return self._nearest(match, of_binary(significand, power), binary)
 
@@ -363,11 +364,11 @@ def _based(match: Match[str]) -> int:
     """
     hexadecimal, octal, binary = match.group("hexadecimal", "octal", "binary")
     if hexadecimal is not None:
-        return int(hexadecimal, 16)
+        return based_to_int(hexadecimal, 16)
     if octal is not None:
-        return int(octal, 8)
+        return based_to_int(octal, 8)
     if binary is not None:
-        return int(binary, 2)
+        return based_to_int(binary, 2)
     raise NumberSyntaxError(
         "a special value is neither an integer nor a decimal", "SPECIAL_VALUE", match.start()
     )

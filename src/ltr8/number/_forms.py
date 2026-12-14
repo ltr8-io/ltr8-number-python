@@ -7,7 +7,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Literal, Never, TypeAlias, TypeVar
 
 from ._errors import NumberConstraintError
-from ._exact import digits_to_int, int_to_decimal, make_decimal
+from ._exact import based_to_int, digits_to_int, int_to_decimal, make_decimal
 
 Sign: TypeAlias = Literal["+", "-"]
 Radix: TypeAlias = Literal[16, 8, 2]
@@ -129,7 +129,7 @@ class BasedIntegerForm(_Form):
     @property
     def value(self) -> int:
         """The integer."""
-        return signed(self.sign, int(self.digits, self.radix))
+        return signed(self.sign, based_to_int(self.digits, self.radix))
 
     def to_decimal(self) -> Decimal:
         """The integer, as a ``Decimal``."""
@@ -137,7 +137,7 @@ class BasedIntegerForm(_Form):
 
     def to_float(self) -> float:
         """The ``float`` nearest the integer: an infinity past the greatest, and ``-0.0`` of -0."""
-        return based_float(self.sign, int(self.digits, self.radix))
+        return based_float(self.sign, based_to_int(self.digits, self.radix))
 
 
 def based_float(sign: str | None, magnitude: int) -> float:
