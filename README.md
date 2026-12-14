@@ -305,8 +305,9 @@ only indicative:
 
 ## Conformance
 
-The library passes every case of the project's conformance suite, kept at the hub, at the commit its
-file `SUITE_PIN` names. It lacks no capability that the suite asks of a port, and skips no case.
+The library passes every case of the project's conformance suite that it asks, kept at the hub, at
+the commit its file `SUITE_PIN` names. It skips the 725 cases of the capability `octets`, which a
+port that reads no octets lacks, and runs the other 7,108. A `bytes` is a `TypeError` here.
 
 ## Building
 
