@@ -125,7 +125,7 @@ classifier `Private :: Do Not Upload` has PyPI refuse the package.
 
 Each is easy to break silently; the test that holds it is named.
 
-- **Every case of the suite passes**, 5,692 at the pin, with none skipped and the count of each
+- **Every case of the suite passes**, 7,108 at the pin, with none skipped and the count of each
   format asserted (`test_conformance_suite.py`). Each is asked of the read that raises, of the one
   that answers None, and of a range of a larger text. A bound is given as a `Decimal`, and again as
   an `int` where it is one. A case is never changed to fit the port.

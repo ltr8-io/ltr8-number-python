@@ -58,18 +58,18 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # The cases of each format at the commit pinned, so that a moved pin shows what it brings.
 COUNTS = {
-    "binary32": 557,
-    "binary64": 658,
+    "binary32": 685,
+    "binary64": 786,
     "binary64-text": 3,
-    "complex": 195,
-    "decimal": 611,
-    "hex-float": 445,
-    "hex-float32": 425,
-    "int64": 538,
-    "integer": 560,
-    "number": 1_449,
-    "rational": 150,
-    "scan": 101,
+    "complex": 327,
+    "decimal": 739,
+    "hex-float": 639,
+    "hex-float32": 619,
+    "int64": 666,
+    "integer": 688,
+    "number": 1_565,
+    "rational": 174,
+    "scan": 217,
 }
 LONE_SURROGATES = 7
 
@@ -461,7 +461,7 @@ def test_answers_alike_whatever_surrounds_it() -> None:
 def test_asks_every_case_there_is() -> None:
     cases = [case for family in _suite().values() for case in family.cases]
     assert Counter(case.format for case in cases) == COUNTS
-    assert len(cases) == 5_692
+    assert len(cases) == 7_108
     # The port lacks no capability, so it skips none of the cases that mark one.
     marked = Counter(mark for case in cases for mark in case.capabilities)
     assert marked == {"lone_surrogates": LONE_SURROGATES}
