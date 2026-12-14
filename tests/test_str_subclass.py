@@ -1,0 +1,100 @@
+"""A text that is an instance of a subclass of ``str`` is read as the ``str`` it is."""
+
+from typing import Any
+
+import pytest
+
+from ltr8.number import NumberConstraintError, NumberGrammar, NumberSyntaxError
+from ltr8.number._utf8_length import is_shorter_than
+
+
+def _overridden() -> type[str]:
+    """
+    A ``str`` subclass that overrides every method of ``str`` that it can. Each says what is not so
+    or raises, so that a library that runs one of them is seen: ``Markup`` overrides several.
+    """
+
+    def raises(name: str) -> Any:
+        def method(self: str, *given: Any, **keywords: Any) -> Any:
+            raise AssertionError(f"the subclass's {name} was run")
+
+        return method
+
+    kept = {
+        "__new__", "__init__", "__class__", "__getattribute__", "__init_subclass__",
+        "__subclasshook__", "__dir__", "__sizeof__", "__reduce__", "__reduce_ex__",
+        "__getnewargs__", "__setattr__", "__delattr__", "__doc__", "__str__", "__eq__",
+        "__ne__", "__hash__", "__repr__", "__len__", "__getitem__", "__format__", "isascii",
+    }  # fmt: skip
+    members = {
+        name: raises(name) for name in dir(str) if name not in kept and callable(getattr(str, name))
+    }
+    members["isascii"] = lambda self: True
+    members["__len__"] = lambda self: 0
+    members["__getitem__"] = lambda self, key: (
+        "X" if isinstance(key, int) else "X" * len(range(*key.indices(10)))
+    )
+    members["__repr__"] = lambda self: "<Odd>"
+    members["__str__"] = lambda self: "<Odd>"
+    members["__format__"] = lambda self, spec: "<Odd>"
+    members["__eq__"] = lambda self, other: True
+    members["__hash__"] = lambda self: 0
+    return type("Odd", (str,), members)
+
+
+Odd = _overridden()
+GRAMMARS = [NumberGrammar(), NumberGrammar(min_length=5), NumberGrammar(max_length=8)]
+
+
+def _verdict(read: Any, text: str, *where: int) -> object:
+    try:
+        return ("ok", repr(read(text, *where)))
+    except NumberSyntaxError as error:
+        return ("syntax", error.reason, error.index, str(error))
+    except NumberConstraintError as error:
+        return ("constraint", error.constraint, str(error))
+
+
+@pytest.mark.parametrize("grammar", GRAMMARS)
+@pytest.mark.parametrize(
+    "text",
+    ["1.5", "-12e3", "", "1.", "1$", "é" * 100, "é", "1" * 129, "\ud800", "1é"],
+)
+def test_every_read_answers_for_a_subclass_as_for_a_str(grammar: NumberGrammar, text: str) -> None:
+    odd = Odd(text)
+    for name in ("parse", "try_parse", "scan", "try_scan", "parse_rational"):
+        read = getattr(grammar, name)
+        assert _verdict(read, odd) == _verdict(read, text), name
+    assert grammar.is_valid(odd) is grammar.is_valid(text)
+    # In a part of a larger text.
+    placed, larger = Odd("[" + text + "]"), "[" + text + "]"
+    where = (1, 1 + len(text))
+    for name in ("parse", "try_parse", "scan", "try_scan"):
+        read = getattr(grammar, name)
+        assert _verdict(read, placed, *where) == _verdict(read, larger, *where), name
+
+
+def test_a_hundred_two_byte_characters_are_refused_for_their_length() -> None:
+    with pytest.raises(NumberConstraintError) as caught:
+        NumberGrammar().parse(Odd("é" * 100))
+    assert caught.value.constraint == "MAX_LENGTH"
+    with pytest.raises(NumberConstraintError) as shorter:
+        NumberGrammar(min_length=5).parse(Odd("é"))
+    assert shorter.value.constraint == "MIN_LENGTH"
+
+
+def test_a_subclass_that_says_its_length_is_nothing_is_read_whole() -> None:
+    assert len(Odd("1.5")) == 0
+    assert NumberGrammar().is_valid(Odd("1.5"))
+    assert NumberGrammar().try_parse(Odd("1.5")) is not None
+
+
+def test_a_text_of_two_byte_characters_is_as_long_as_its_bytes_against_a_minimum() -> None:
+    # Three characters are six bytes, which is not fewer than five: the text is refused for its
+    # first character, and not for its length, as a ``str`` and as a subclass.
+    for text in ("\u00e9\u00e9\u00e9", Odd("\u00e9\u00e9\u00e9")):
+        assert not is_shorter_than(text, 0, 3, 5)
+        assert is_shorter_than(text, 0, 3, 7)
+        with pytest.raises(NumberSyntaxError) as caught:
+            NumberGrammar(min_length=5).parse(text)
+        assert caught.value.reason == "CHARACTER"

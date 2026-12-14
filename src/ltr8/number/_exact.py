@@ -33,10 +33,23 @@ _GREATEST_TWO = 35_000
 
 
 def digits_to_int(digits: str) -> int:
-    """The integer that decimal digits write, whatever ``sys.set_int_max_str_digits`` says."""
+    """
+    The integer that decimal digits write, whatever ``sys.set_int_max_str_digits`` says. The zeros
+    that begin a block are left off before ``int`` reads it, as in ``based_to_int``.
+    """
     if len(digits) <= _ALWAYS:
-        return int(digits)
-    return digits_to_int(digits[:-_ALWAYS]) * _PAST_ALWAYS + int(digits[-_ALWAYS:])
+        return int(digits.lstrip("0") or "0")
+    return digits_to_int(digits[:-_ALWAYS]) * _PAST_ALWAYS + digits_to_int(digits[-_ALWAYS:])
+
+
+def based_to_int(digits: str, radix: int) -> int:
+    """
+    The integer that digits of a radix of 2, 8 or 16 write, separators among them. The zeros and
+    separators that begin them are left off: ``int`` of a long run of zero digits is a small number,
+    and on Python 3.14 and 3.15 it was seen to keep the memory made for the digits, which a small
+    integer that the interpreter reuses then holds for a program that keeps an ordinary ``int``.
+    """
+    return int(digits.lstrip("0_") or "0", radix)
 
 
 def int_to_digits(number: int) -> str:
