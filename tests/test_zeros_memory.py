@@ -79,6 +79,37 @@ def test_a_read_of_a_hexadecimal_float_of_zero_digits_holds_nothing_either(
     assert _held(lambda: read(text)) < LIMIT, (name, text[:4], text[-5:])
 
 
+DECIMALS = [
+    "1" + "0" * 1_023,
+    "1e" + "0" * 1_020 + "1",
+    "1e-" + "0" * 1_019 + "1",
+    "0." + "0" * 1_021 + "1",
+    "0." + "0" * 1_022,
+    "-5." + "0" * 1_000,
+    "9" + "0" * 700 + "." + "0" * 300,
+]
+DECIMAL_READS: dict[str, Callable[[str], Any]] = {
+    "parse_float": PARSER.parse_float,
+    "parse_decimal": PARSER.parse_decimal,
+    "the form, to a float": lambda text: GRAMMAR.parse(text).to_float(),
+}
+# ``to_decimal`` of the form of ``1`` and zeros, ``to_fraction`` and the bounds divide and subtract
+# integers, and what they leave is no reading of digits: they are not held to this.
+
+
+@pytest.mark.parametrize("text", DECIMALS, ids=lambda text: text[:3] + text[-3:])
+@pytest.mark.parametrize("name", DECIMAL_READS)
+def test_a_read_of_decimal_digits_that_are_zeros_holds_nothing_either(name: str, text: str) -> None:
+    read = DECIMAL_READS[name]
+    read(text)
+    assert _held(lambda: read(text)) < LIMIT, (name, text[:3], text[-3:])
+
+
+@pytest.mark.parametrize("text", ["1" + "0" * 1_023, "7" + "0" * 600, "-9" + "0" * 1_000])
+def test_a_read_of_an_integer_of_decimal_digits_that_are_zeros_holds_nothing(text: str) -> None:
+    assert _held(lambda: PARSER.parse_int(text)) < LIMIT
+
+
 def test_a_scan_of_a_long_run_of_zeros_makes_no_integer() -> None:
     text = "0x" + "0" * (1 << 20)
     assert GRAMMAR.scan(text) == len(text)

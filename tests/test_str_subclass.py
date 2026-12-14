@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from ltr8.number import NumberConstraintError, NumberGrammar, NumberSyntaxError
+from ltr8.number._utf8_length import is_shorter_than
 
 
 def _overridden() -> type[str]:
@@ -86,3 +87,14 @@ def test_a_subclass_that_says_its_length_is_nothing_is_read_whole() -> None:
     assert len(Odd("1.5")) == 0
     assert NumberGrammar().is_valid(Odd("1.5"))
     assert NumberGrammar().try_parse(Odd("1.5")) is not None
+
+
+def test_a_text_of_two_byte_characters_is_as_long_as_its_bytes_against_a_minimum() -> None:
+    # Three characters are six bytes, which is not fewer than five: the text is refused for its
+    # first character, and not for its length, as a ``str`` and as a subclass.
+    for text in ("\u00e9\u00e9\u00e9", Odd("\u00e9\u00e9\u00e9")):
+        assert not is_shorter_than(text, 0, 3, 5)
+        assert is_shorter_than(text, 0, 3, 7)
+        with pytest.raises(NumberSyntaxError) as caught:
+            NumberGrammar(min_length=5).parse(text)
+        assert caught.value.reason == "CHARACTER"
