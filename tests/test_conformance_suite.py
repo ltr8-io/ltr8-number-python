@@ -395,7 +395,8 @@ def _expected(case: Case, start: int) -> tuple[object, ...]:
             assert index is not None
             return ("refused", reason, index + start)
         case Broken(constraint):
-            return ("broken", constraint)
+            # The suite names the option as the port takes it, and the port names it as a reason is.
+            return ("broken", constraint.upper())
         case Accepted(value):
             if case.format == "scan":
                 return ("read", {"end": value["end"] + start})

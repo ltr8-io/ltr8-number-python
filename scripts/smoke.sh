@@ -81,6 +81,15 @@ for name in ("LICENSE", "NOTICE"):
         sys.exit(f"the metadata names no {name}: {licence_files}")
     if not distribution.read_text(f"licenses/{name}"):
         sys.exit(f"the distribution carries no {name}")
+# ltr8 is shared with the other libraries of the family. A file of its own there, ltr8/__init__.py
+# above all, would hide ltr8.iregex and the rest.
+stray = [
+    str(file)
+    for file in distribution.files or sys.exit("the distribution lists no files")
+    if file.parts[:2] != ("ltr8", "number") and not file.parts[0].endswith(".dist-info")
+]
+if stray:
+    sys.exit(f"the wheel holds files outside ltr8/number: {stray}")
 if distribution.metadata["License-Expression"] != "Apache-2.0":
     sys.exit(f"licence {distribution.metadata['License-Expression']}")
 PY
@@ -89,7 +98,7 @@ PY
 echo "==> imports from outside the source tree, reads and refuses"
 (cd "$WORK" && "$VENV_PYTHON" -I check.py)
 
-echo "==> carries its type marker, licence and notice"
+echo "==> carries its type marker, licence and notice, and nothing outside ltr8/number"
 (cd "$WORK" && "$VENV_PYTHON" -I package.py)
 
 echo "smoke: OK"

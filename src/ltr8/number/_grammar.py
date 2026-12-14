@@ -1,7 +1,5 @@
 """A grammar of numbers: its options, and the reads to a form."""
 
-from __future__ import annotations
-
 import sys
 from collections.abc import Callable
 from functools import partial
@@ -143,7 +141,7 @@ class NumberGrammar:
         self._max_length = max_length
         self._number = number_format(self._switches)
 
-    def parse(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> NumberForm:
+    def parse(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> NumberForm:
         """
         The form of the number that ``text`` is, each part as written.
 
@@ -166,15 +164,15 @@ class NumberGrammar:
         radix = 16 if hexadecimal else 8 if octal else 2
         return form_of(BasedIntegerForm, sign, radix, hexadecimal or octal or binary)
 
-    def try_parse(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> NumberForm | None:
+    def try_parse(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> NumberForm | None:
         """As ``parse``, with None in place of either refusal."""
         return attempt(self.parse, text, pos, endpos)
 
-    def is_valid(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> bool:
+    def is_valid(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:
         """Whether ``parse`` would read ``text``."""
         return attempt(partial(self._read, self._number), text, pos, endpos) is not None
 
-    def parse_rational(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> RationalForm:
+    def parse_rational(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> RationalForm:
         """
         The form of the rational that ``text`` is: one integer over another, such as ``-6/4``.
 
@@ -186,12 +184,12 @@ class NumberGrammar:
         return form_of(RationalForm, *match.groups())
 
     def try_parse_rational(
-        self, text: str, pos: int = 0, endpos: int = sys.maxsize
+        self, text: str, /, pos: int = 0, endpos: int = sys.maxsize
     ) -> RationalForm | None:
         """As ``parse_rational``, with None in place of either refusal."""
         return attempt(self.parse_rational, text, pos, endpos)
 
-    def parse_complex(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> ComplexForm:
+    def parse_complex(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> ComplexForm:
         """
         The form of the complex number that ``text`` is, such as ``3-4.5i`` or ``2j``.
 
@@ -205,12 +203,12 @@ class NumberGrammar:
         return form_of(ComplexForm, *parts, self._max_length)
 
     def try_parse_complex(
-        self, text: str, pos: int = 0, endpos: int = sys.maxsize
+        self, text: str, /, pos: int = 0, endpos: int = sys.maxsize
     ) -> ComplexForm | None:
         """As ``parse_complex``, with None in place of either refusal."""
         return attempt(self.parse_complex, text, pos, endpos)
 
-    def scan(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> int:
+    def scan(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> int:
         """
         Where the number that begins at ``pos`` ends, as an index into ``text``, whatever follows
         it. The number is the longest that the text may begin, so ``1.x`` is refused at its ``x``
@@ -225,7 +223,7 @@ class NumberGrammar:
             raise _syntax_error(text, stop, end)
         return stop
 
-    def try_scan(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> int | None:
+    def try_scan(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> int | None:
         """As ``scan``, with None in place of its refusal."""
         return attempt(self.scan, text, pos, endpos)
 
@@ -235,12 +233,12 @@ class NumberGrammar:
         if self._min_length and is_shorter_than(text, start, end, self._min_length):
             raise NumberConstraintError(
                 f"the text is shorter than the minimum length of {self._min_length} in UTF-8 bytes",
-                "min_length",
+                "MIN_LENGTH",
             )
         if is_longer_than(text, start, end, self._max_length):
             raise NumberConstraintError(
                 f"the text is longer than the maximum length of {self._max_length} in UTF-8 bytes",
-                "max_length",
+                "MAX_LENGTH",
             )
         match = form.whole.fullmatch(text, start, end)
         if match is None:
@@ -281,5 +279,5 @@ class NumberGrammar:
         options = ", ".join(f"{name}={value}" for name, value in self._options().items())
         return f"NumberGrammar({options})"
 
-    def __reduce__(self) -> tuple[Callable[[], NumberGrammar], tuple[()]]:
+    def __reduce__(self) -> tuple[Callable[[], "NumberGrammar"], tuple[()]]:
         return partial(NumberGrammar, **self._options()), ()

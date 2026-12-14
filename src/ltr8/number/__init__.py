@@ -20,7 +20,7 @@ it more digits than that, written out, is refused before it is built.
 
 from __future__ import annotations
 
-from ._errors import NumberConstraintError, NumberError, NumberSyntaxError
+from ._errors import Constraint, NumberConstraintError, NumberError, NumberSyntaxError, Reason
 from ._format import format_float
 from ._forms import (
     BasedIntegerForm,
@@ -29,7 +29,9 @@ from ._forms import (
     FloatForm,
     IntegerForm,
     NumberForm,
+    Radix,
     RationalForm,
+    Sign,
     SpecialValueForm,
 )
 from ._grammar import NumberGrammar
@@ -39,6 +41,7 @@ __all__ = [
     "BasedIntegerForm",
     "Complex",
     "ComplexForm",
+    "Constraint",
     "FloatForm",
     "IntegerForm",
     "NumberConstraintError",
@@ -47,12 +50,17 @@ __all__ = [
     "NumberGrammar",
     "NumberParser",
     "NumberSyntaxError",
+    "Radix",
     "RationalForm",
+    "Reason",
+    "Sign",
     "SpecialValueForm",
     "format_float",
 ]
 
-# Shown, and pickled, by the name a caller imports it by.
+# Shown, and pickled, by the name a caller imports it by. What reads the hints of a class then looks
+# for their names here too. So the modules that define these write a hint as a type and not as its
+# name, which is to have no ``from __future__ import annotations``.
 for _public in (
     BasedIntegerForm,
     Complex,

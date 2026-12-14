@@ -46,7 +46,7 @@ def test_holds_the_length_of_the_part_alone() -> None:
     for pos, endpos in ((499, 628), (500, 629)):
         with pytest.raises(NumberConstraintError) as caught:
             PARSER.parse_int(document, pos, endpos)
-        assert caught.value.constraint == "max_length"
+        assert caught.value.constraint == "MAX_LENGTH"
 
 
 @pytest.mark.parametrize("wrong", ["1", 0.0, 3.0, None])

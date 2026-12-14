@@ -1,7 +1,9 @@
 """What a refusal carries: its type, its reason and index or its option, and its message."""
 
 import copy
+import gc
 import pickle
+import weakref
 from decimal import Decimal
 from typing import Any
 
@@ -66,21 +68,21 @@ def test_says_why_and_where(read: str, text: str, reason: str, index: int, messa
 @pytest.mark.parametrize(
     ("options", "constraint", "message"),
     [
-        ({"min": 6}, "min", "the value is below the parser's min"),
+        ({"min": 6}, "MIN", "the value is below the parser's min"),
         (
             {"exclusive_min": 5},
-            "exclusive_min",
+            "EXCLUSIVE_MIN",
             "the value is not above the parser's exclusive_min",
         ),
-        ({"max": Decimal("4.9")}, "max", "the value is above the parser's max"),
+        ({"max": Decimal("4.9")}, "MAX", "the value is above the parser's max"),
         (
             {"exclusive_max": 5},
-            "exclusive_max",
+            "EXCLUSIVE_MAX",
             "the value is not below the parser's exclusive_max",
         ),
         (
             {"multiple_of": 2},
-            "multiple_of",
+            "MULTIPLE_OF",
             "the value is not a multiple of the parser's multiple_of",
         ),
     ],
@@ -95,11 +97,11 @@ def test_names_a_length_of_the_text() -> None:
     grammar = NumberGrammar(min_length=2, max_length=3)
     with pytest.raises(NumberConstraintError) as caught:
         grammar.parse("x")
-    assert caught.value.constraint == "min_length"
+    assert caught.value.constraint == "MIN_LENGTH"
     assert str(caught.value) == "the text is shorter than the minimum length of 2 in UTF-8 bytes"
     with pytest.raises(NumberConstraintError) as caught:
         grammar.parse("\u00e9\u00e9")
-    assert caught.value.constraint == "max_length"
+    assert caught.value.constraint == "MAX_LENGTH"
     assert str(caught.value) == "the text is longer than the maximum length of 3 in UTF-8 bytes"
 
 
@@ -143,8 +145,31 @@ def test_pickles_and_copies_whole(protocol: int) -> None:
             assert restored.args == error.args
 
 
-def test_does_not_hold_on_to_the_text() -> None:
+def test_keeps_nothing_of_the_text() -> None:
     document = "[" * 100_000
     with pytest.raises(NumberSyntaxError) as caught:
         PARSER.parse_int(document, 10, 20)
     assert len(pickle.dumps(caught.value)) < 300
+
+
+class _Document(str):
+    """A ``str`` that can be watched for when nothing holds it."""
+
+    __slots__ = ("__weakref__",)
+
+
+def test_holds_the_text_by_its_traceback_alone() -> None:
+    def refusal() -> tuple[NumberError, weakref.ref[_Document]]:
+        document = _Document("[1.x]")
+        try:
+            PARSER.parse_float(document, 1, 4)
+        except NumberError as error:
+            return error, weakref.ref(document)
+        raise AssertionError("the text was not refused")
+
+    error, document = refusal()
+    gc.collect()
+    assert document() is not None
+    error.with_traceback(None)
+    gc.collect()
+    assert document() is None

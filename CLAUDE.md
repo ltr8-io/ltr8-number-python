@@ -156,14 +156,26 @@ Each is easy to break silently; the test that holds it is named.
   ends.
 - **A binary32 is rounded once, from the exact value** (`test_exact.py`). `struct.pack("f", …)` of a
   `float` rounds a second time.
+- **Every type hint of a public class and function resolves**
+  (`test_surface.py::test_every_type_hint_resolves`). `__init__.py` names each class as of
+  `ltr8.number`, and what reads the hints of a class looks for their names there. So `_errors.py`,
+  `_forms.py`, `_grammar.py` and `_parser.py` have no `from __future__ import annotations`, which
+  would leave a hint as a name.
+- **Equal forms answer alike, and a form shows each field that it has** (`test_values.py`). The
+  limit that `to_decimal` and `to_complex` keep to is a field, `max_length`, in the equality, the
+  hash, the `repr` and `dataclasses.asdict`.
 - **A form answers as the parser of its grammar does.** `exact_decimal` is the one way to a
   `Decimal`, for a read, a form and each part of a complex number, and holds it to the grammar's
-  `max_length` before it is built (`test_values.py`). So a form is made by a grammar alone.
+  `max_length` before it is built (`test_values.py`). So a form is made by a grammar alone,
+  and a type checker refuses the call too.
 - **A `Decimal` that is zero has no sign, and no exponent above 0** (`test_values.py`).
-- **A refusal holds neither the text nor the document it is part of**, and pickles and copies whole,
-  with what a caller added (`test_refusals.py`). An exception that does not pickle breaks the pool
-  of the process that raises it.
+- **No attribute of a refusal holds the text.** Its traceback does, as any exception's, until a
+  caller drops that (`test_refusals.py::test_holds_the_text_by_its_traceback_alone`). A refusal
+  pickles and copies whole, with what a caller added (`test_refusals.py`). An exception that does
+  not pickle breaks the pool of the process that raises it.
 - **A `float`, a `bool` or a `Fraction` is no bound, and a switch is a `bool`** (`test_options.py`).
+- **The wheel holds nothing outside `ltr8/number/`** (`scripts/smoke.sh`). An `ltr8/__init__.py`
+  would hide `ltr8.iregex`.
 - **The public surface is exactly what `test_surface.py` lists.**
 - **The README's examples answer as they are written** (`test_readme.py`).
 
@@ -174,7 +186,10 @@ These are this port's own choices, in Python's idiom.
 - The value is the host's: `int`, `float`, `decimal.Decimal`, `fractions.Fraction`. `Complex` is our
   own, since Python's `complex` is of two floats.
 - A text is a `str`, and an index and `pos` count code points. Bytes are a `TypeError`.
-- The reasons are the suite's strings, and a constraint is the name its option is passed by.
+- The reasons are the suite's strings, and a constraint is its option's name in upper case, as in
+  ltr8-iregex's Python port.
+- The text of a read is passed by its place alone, so its name is no promise. `pos` and `endpos` are
+  passed by place or by name.
 - `try_` answers None, for every read, and only for a refusal: a wrong type still raises.
 - `is_valid` is of a `number` alone. For another form, `try_` answers it.
 - A form is not told apart by a field, since `match` and `isinstance` do it, and a type checker

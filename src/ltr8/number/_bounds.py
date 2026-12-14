@@ -1,7 +1,5 @@
 """The bounds and the step of a parser, which judge the exact value that a text writes."""
 
-from __future__ import annotations
-
 from decimal import Decimal
 from typing import NamedTuple
 
@@ -18,6 +16,10 @@ class _Bound(NamedTuple):
     exact: Exact
     exclusive: bool
 
+    @property
+    def option(self) -> str:
+        return self.constraint.lower()
+
 
 class Bounds:
     """A lower bound, an upper bound and a step, each of which may be absent."""
@@ -33,12 +35,12 @@ class Bounds:
         multiple_of: int | Decimal | None,
     ) -> None:
         self._lower = _one_of(
-            _bound("min", minimum), _bound("exclusive_min", exclusive_minimum, exclusive=True)
+            _bound("MIN", minimum), _bound("EXCLUSIVE_MIN", exclusive_minimum, exclusive=True)
         )
         self._upper = _one_of(
-            _bound("max", maximum), _bound("exclusive_max", exclusive_maximum, exclusive=True)
+            _bound("MAX", maximum), _bound("EXCLUSIVE_MAX", exclusive_maximum, exclusive=True)
         )
-        self._step = _bound("multiple_of", multiple_of)
+        self._step = _bound("MULTIPLE_OF", multiple_of)
         if self._step is not None and self._step.exact[0] <= 0:
             raise ValueError("multiple_of must be above 0")
         if self._lower is not None and self._upper is not None:
@@ -47,7 +49,7 @@ class Bounds:
     def _check_range(self, lower: _Bound, upper: _Bound) -> None:
         order = compare(lower.exact, upper.exact)
         if order > 0 or (order == 0 and (lower.exclusive or upper.exclusive)):
-            raise ValueError(f"no value meets both {lower.constraint} and {upper.constraint}")
+            raise ValueError(f"no value meets both {lower.option} and {upper.option}")
         if self._step is None:
             return
         number, divisor = quotient(lower.exact, self._step.exact)
@@ -56,7 +58,7 @@ class Bounds:
         greatest = -(-number // divisor) - 1 if upper.exclusive else number // divisor
         if least > greatest:
             raise ValueError(
-                f"no multiple of multiple_of meets both {lower.constraint} and {upper.constraint}"
+                f"no multiple of multiple_of meets both {lower.option} and {upper.option}"
             )
 
     def settings(self) -> tuple[object, ...]:
@@ -93,11 +95,11 @@ class Bounds:
 
 
 _BROKEN: dict[Constraint, str] = {
-    "min": "the value is below the parser's min",
-    "exclusive_min": "the value is not above the parser's exclusive_min",
-    "max": "the value is above the parser's max",
-    "exclusive_max": "the value is not below the parser's exclusive_max",
-    "multiple_of": "the value is not a multiple of the parser's multiple_of",
+    "MIN": "the value is below the parser's min",
+    "EXCLUSIVE_MIN": "the value is not above the parser's exclusive_min",
+    "MAX": "the value is above the parser's max",
+    "EXCLUSIVE_MAX": "the value is not below the parser's exclusive_max",
+    "MULTIPLE_OF": "the value is not a multiple of the parser's multiple_of",
 }
 
 
@@ -107,13 +109,14 @@ def _refusal(bound: _Bound) -> NumberConstraintError:
 
 def _one_of(inclusive: _Bound | None, exclusive: _Bound | None) -> _Bound | None:
     if inclusive is not None and exclusive is not None:
-        raise ValueError(f"{inclusive.constraint} and {exclusive.constraint} are both set")
+        raise ValueError(f"{inclusive.option} and {exclusive.option} are both set")
     return exclusive if inclusive is None else inclusive
 
 
-def _bound(name: Constraint, value: object, *, exclusive: bool = False) -> _Bound | None:
+def _bound(constraint: Constraint, value: object, *, exclusive: bool = False) -> _Bound | None:
     if value is None:
         return None
+    name = constraint.lower()
     if isinstance(value, Decimal):
         sign, digits, exponent = value.as_tuple()
         if not isinstance(exponent, int):
@@ -124,10 +127,10 @@ def _bound(name: Constraint, value: object, *, exclusive: bool = False) -> _Boun
                 f" and an exponent of -{_MOST_EXPONENT} to {_MOST_EXPONENT}"
             )
         unscaled = digits_to_int("".join(map(str, digits)))
-        return _Bound(name, (-unscaled if sign else unscaled, exponent, exponent), exclusive)
+        return _Bound(constraint, (-unscaled if sign else unscaled, exponent, exponent), exclusive)
     if isinstance(value, int) and not isinstance(value, bool):
         if not -_LARGEST_INT < value < _LARGEST_INT:
             raise ValueError(f"{name} must have at most {_MOST_DIGITS} digits")
-        return _Bound(name, (int(value), 0, 0), exclusive)
+        return _Bound(constraint, (int(value), 0, 0), exclusive)
     # A float is refused since it is seldom the number it was written as: 0.3 is not three tenths.
     raise TypeError(f"{name} must be an int or a Decimal, not {type(value).__name__}")

@@ -1,12 +1,10 @@
 """The forms of a text, each part as written, and the values that a form is."""
 
-from __future__ import annotations
-
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
-from typing import Literal, TypeAlias, TypeVar
+from typing import TYPE_CHECKING, Literal, Never, TypeAlias, TypeVar
 
 from ._errors import NumberConstraintError
 from ._exact import digits_to_int, int_to_decimal, make_decimal
@@ -23,8 +21,16 @@ class _Form:
 
     __slots__: tuple[str, ...] = ()
 
-    def __init__(self) -> None:
-        raise TypeError(f"cannot create {type(self).__name__!r} instances: a NumberGrammar does")
+    if TYPE_CHECKING:
+        # No argument is of this type, and none is one too few, so a type checker refuses each call.
+        def __init__(self, made_by_a_grammar_alone: Never, /) -> None: ...
+
+    else:
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            raise TypeError(
+                f"cannot create {type(self).__name__!r} instances: a NumberGrammar does"
+            )
 
 
 _F = TypeVar("_F", bound=_Form)
@@ -53,7 +59,7 @@ def exponent_of(sign: str | None, digits: str | None) -> int:
 def digits_refusal(max_length: int) -> NumberConstraintError:
     return NumberConstraintError(
         f"the value has more than {max_length} digits when it is written out with no exponent",
-        "max_length",
+        "MAX_LENGTH",
     )
 
 
@@ -148,6 +154,9 @@ class FloatForm(_Form):
     A decimal with a point or an exponent, such as ``-1.50e3``. It holds the number whole, whatever
     its exponent: the value is ``unscaled`` times ten to the power of ``-scale``.
 
+    The limit that its grammar set is part of it, since ``to_decimal`` keeps to it. So one text read
+    under two limits gives two forms that are not equal.
+
     Attributes:
         sign: The sign, where one is written.
         integer: The digits before the point, with their separators. None where the text begins
@@ -155,6 +164,8 @@ class FloatForm(_Form):
         fraction: The digits after the point, where there is one.
         exponent_sign: The exponent's sign, where one is written.
         exponent: The exponent's digits, where there is an exponent.
+        max_length: The ``max_length`` of the grammar that read it, which is the most digits that
+            ``to_decimal`` gives.
     """
 
     sign: Sign | None
@@ -162,7 +173,7 @@ class FloatForm(_Form):
     fraction: str | None
     exponent_sign: Sign | None
     exponent: str | None
-    _max_length: int = field(repr=False, compare=False)
+    max_length: int
 
     @property
     def unscaled(self) -> int:
@@ -181,11 +192,11 @@ class FloatForm(_Form):
         The exact value, with its places as written: what ``NumberParser.parse_decimal`` answers.
 
         Raises:
-            NumberConstraintError: where it has more digits, written out with no exponent, than the
-                ``max_length`` of the grammar that read this form.
+            NumberConstraintError: where it has more digits, written out with no exponent, than
+                ``max_length``.
         """
         exponent = exponent_of(self.exponent_sign, self.exponent)
-        return exact_decimal(self.sign, self.integer, self.fraction, exponent, self._max_length)
+        return exact_decimal(self.sign, self.integer, self.fraction, exponent, self.max_length)
 
     def to_float(self) -> float:
         """The ``float`` nearest the exact value: an infinity past the greatest."""
@@ -266,7 +277,8 @@ class Complex:
 @dataclass(frozen=True, slots=True, init=False, match_args=False)
 class ComplexForm(_Form):
     """
-    A complex number, such as ``3-4.5i`` or ``2j``.
+    A complex number, such as ``3-4.5i`` or ``2j``. The limit that its grammar set is part of it, as
+    of a ``FloatForm``.
 
     Attributes:
         real_sign: The real part's sign, where one is written.
@@ -274,13 +286,15 @@ class ComplexForm(_Form):
             written.
         imag_sign: The imaginary part's sign, where one is written. It always is after a real part.
         imag: The imaginary part, as ``real`` is, without its ``i`` or ``j``.
+        max_length: The ``max_length`` of the grammar that read it, which is the most digits that
+            ``to_complex`` gives either part.
     """
 
     real_sign: Sign | None
     real: str | None
     imag_sign: Sign | None
     imag: str
-    _max_length: int = field(repr=False, compare=False)
+    max_length: int
 
     def to_complex(self) -> Complex:
         """
@@ -289,7 +303,7 @@ class ComplexForm(_Form):
 
         Raises:
             NumberConstraintError: where either part has more digits, written out with no exponent,
-                than the ``max_length`` of the grammar that read this form.
+                than ``max_length``.
         """
         return Complex(
             self._part(self.real_sign, self.real or "0"), self._part(self.imag_sign, self.imag)
@@ -304,5 +318,5 @@ class ComplexForm(_Form):
             integer,
             fraction,
             exponent_of(exponent_sign, exponent.lstrip("+-") or "0"),
-            self._max_length,
+            self.max_length,
         )

@@ -1,9 +1,11 @@
 """The values that a form is, which no case of the suite states."""
 
+import dataclasses
 import math
 import sys
 from decimal import Decimal
 from fractions import Fraction
+from typing import Any
 
 import pytest
 
@@ -75,7 +77,7 @@ def test_an_exact_decimal_is_held_to_the_digits_of_its_grammar(text: str) -> Non
     for read in (_decimal_of, NumberParser(WIDE).parse_decimal):
         with pytest.raises(NumberConstraintError) as caught:
             read(text)
-        assert caught.value.constraint == "max_length"
+        assert caught.value.constraint == "MAX_LENGTH"
         assert str(caught.value) == (
             "the value has more than 128 digits when it is written out with no exponent"
         )
@@ -153,7 +155,7 @@ def test_the_complex_number_of_a_complex() -> None:
         form = WIDE.parse_complex(text)
         with pytest.raises(NumberConstraintError) as caught:
             form.to_complex()
-        assert caught.value.constraint == "max_length"
+        assert caught.value.constraint == "MAX_LENGTH"
         assert value(text, NumberGrammar(max_length=129)) is not None
 
 
@@ -192,8 +194,6 @@ def test_a_form_is_equal_to_one_written_alike() -> None:
     forms = [WIDE.parse(text) for text in [*texts, ".inf", "-.inf", ".nan"]]
     assert len(set(forms)) == len(forms)
     assert [WIDE.parse(text) for text in texts] == forms[: len(texts)]
-    # Whatever the length its grammar admits, which is no part of what was written.
-    assert NumberGrammar().parse("1.5") == NumberGrammar(max_length=5).parse("1.5")
     assert WIDE.parse("1E5") == WIDE.parse("1e5")
     assert WIDE.parse_complex("2i") == WIDE.parse_complex("2j")
 
@@ -202,15 +202,63 @@ def test_a_form_shows_its_parts() -> None:
     assert repr(WIDE.parse("-1_0")) == "IntegerForm(sign='-', digits='1_0')"
     assert repr(WIDE.parse("0xff")) == "BasedIntegerForm(sign=None, radix=16, digits='ff')"
     assert repr(WIDE.parse("1.50e+3")) == (
-        "FloatForm(sign=None, integer='1', fraction='50', exponent_sign='+', exponent='3')"
+        "FloatForm(sign=None, integer='1', fraction='50', exponent_sign='+', exponent='3',"
+        " max_length=128)"
     )
     assert repr(WIDE.parse("-.infinity")) == "SpecialValueForm(sign='-', special='infinity')"
     assert repr(WIDE.parse_rational("1/2")) == (
         "RationalForm(sign=None, numerator='1', denominator='2')"
     )
     assert repr(WIDE.parse_complex("1-2i")) == (
-        "ComplexForm(real_sign=None, real='1', imag_sign='-', imag='2')"
+        "ComplexForm(real_sign=None, real='1', imag_sign='-', imag='2', max_length=128)"
     )
-    for form_type in (BasedIntegerForm, ComplexForm, FloatForm, IntegerForm, RationalForm):
-        with pytest.raises(TypeError):
-            form_type()
+
+
+def test_equal_forms_answer_alike() -> None:
+    # One grammar's limit admits the digits of the value, and the other's does not.
+    long = NumberGrammar(max_length=1_024)
+    pairs: list[tuple[FloatForm | ComplexForm, FloatForm | ComplexForm]] = []
+    for text in ("1e500", "1.5"):
+        first, second = NumberGrammar().parse(text), long.parse(text)
+        assert isinstance(first, FloatForm)
+        assert isinstance(second, FloatForm)
+        pairs.append((first, second))
+    for text in ("1e500i", "2i"):
+        pairs.append((NumberGrammar().parse_complex(text), long.parse_complex(text)))
+    for short, wide in pairs:
+        assert short != wide
+        assert len({short, wide}) == 2
+        assert (short.max_length, wide.max_length) == (128, 1_024)
+    # A form with no such limit is the same one, whatever grammar read it.
+    assert NumberGrammar().parse("12") == long.parse("12")
+    assert NumberGrammar().parse_rational("1/2") == long.parse_rational("1/2")
+
+
+def test_a_form_shows_every_field_that_it_has() -> None:
+    forms: list[Any] = [WIDE.parse(text) for text in ("1", "0x1", "1.5", ".inf")]
+    for form in [*forms, WIDE.parse_rational("1/2"), WIDE.parse_complex("1+2i")]:
+        parts = dataclasses.asdict(form)
+        assert not [name for name in parts if name.startswith("_")]
+        shown = ", ".join(f"{name}={part!r}" for name, part in parts.items())
+        assert repr(form) == f"{type(form).__name__}({shown})"
+
+
+@pytest.mark.parametrize(
+    "form_type",
+    [BasedIntegerForm, ComplexForm, FloatForm, IntegerForm, RationalForm, SpecialValueForm],
+)
+def test_a_grammar_alone_makes_a_form(form_type: Any) -> None:
+    message = f"^cannot create '{form_type.__name__}' instances: a NumberGrammar does$"
+    for arguments, named in (((), {}), (("-", "1"), {}), ((), {"digits": "1"})):
+        with pytest.raises(TypeError, match=message):
+            form_type(*arguments, **named)
+
+
+def test_a_type_checker_refuses_to_make_a_form() -> None:
+    # ``mypy --strict`` reports an ignored error that is none, so each of these is one.
+    with pytest.raises(TypeError):
+        IntegerForm()  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        IntegerForm("1")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        IntegerForm(digits="1")  # type: ignore[call-arg]

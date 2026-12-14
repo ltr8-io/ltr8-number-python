@@ -54,7 +54,7 @@ except NumberSyntaxError as error:
 try:
     parser.parse_float("-1")
 except NumberConstraintError as error:
-    error.constraint  # 'min'
+    error.constraint  # 'MIN'
 ```
 
 Beside each read is one whose name begins `try_`, for a caller who wants no exception:
@@ -99,6 +99,7 @@ The rest:
 | The value that a form is                   | `value`, `to_decimal()`, `to_float()`, `to_fraction()`, `to_complex()` |
 | An exact complex number                    | `Complex`, of two `Decimal`s                                      |
 | A refusal                                  | `NumberSyntaxError`: `reason`, `index`; `NumberConstraintError`: `constraint`; each a `NumberError` |
+| The types of those names, to annotate with | `Reason`, `Constraint`; and of a form's parts, `Sign`, `Radix`    |
 | Write a `float` as text that reads back    | `format_float(value)`                                             |
 
 Every option is passed by keyword. A grammar and a parser are immutable, hashable and equal to
@@ -133,7 +134,7 @@ NumberParser(long).parse_int("9" * 1_000) == 10**1_000 - 1  # True
 ```
 
 - **The length is judged first**, before any character is read. A text past it is refused as a
-  `NumberConstraintError` that names `max_length`, and one that is malformed as a
+  `NumberConstraintError` whose constraint is `MAX_LENGTH`, and one that is malformed as a
   `NumberSyntaxError`. `min_length` sets the least length in the same way.
 - **An `int` and a `Decimal` are held to it twice**: in their text, and in the digits they have when
   written out with no exponent. So `1e400` is refused though it is short, and the message says
@@ -143,7 +144,7 @@ NumberParser(long).parse_int("9" * 1_000) == 10**1_000 - 1  # True
   try:
       NumberParser().parse_decimal("1e400")
   except NumberConstraintError as error:
-      error.constraint  # 'max_length'
+      error.constraint  # 'MAX_LENGTH'
       str(error)  # 'the value has more than 128 digits when it is written out with no exponent'
   ```
 
@@ -227,13 +228,26 @@ describe("0xff")  # '255, in base 16'
 describe("-1.50e-9000")  # '-150 over ten to the 9002'
 ```
 
-A rational's form is a `fractions.Fraction`, and a complex number's an exact `Complex`, since
-Python's `complex` is of two floats:
+A rational's form is a `RationalForm`, whose `to_fraction()` gives a `fractions.Fraction`. A complex
+number's is a `ComplexForm`, whose `to_complex()` gives an exact `Complex`, since Python's `complex`
+is of two floats:
 
 ```python
 grammar.parse_rational("-6/4").to_fraction()  # Fraction(-3, 2)
 grammar.parse_complex("3-4.50i").to_complex()  # Complex(real=Decimal('3'), imag=Decimal('-4.50'))
 ```
+
+**Two forms are equal where each part is written alike**, and `1.5` and `1.50` are two forms. A
+`FloatForm` and a `ComplexForm` also hold the `max_length` of the grammar that read them, since
+their exact value is held to it. It counts with the parts, so that equal forms answer alike:
+
+```python
+short = NumberGrammar().parse("1e500")
+short.max_length  # 128
+short == long.parse("1e500")  # False
+```
+
+Only a grammar makes a form.
 
 ## Rules a newcomer meets
 
@@ -259,10 +273,13 @@ grammar.parse_complex("3-4.50i").to_complex()  # Complex(real=Decimal('3'), imag
   json.loads('{"a": 1.10}', parse_float=exact.parse_decimal)  # {'a': Decimal('1.10')}
   ```
 
-- **The reasons are five**: `CHARACTER`, `END`, `DECIMAL`, `SPECIAL_VALUE` and `RANGE`. The reason,
-  the index and the constraint are the same in every port, and a message is this port's own.
+- **The reasons are five**: `CHARACTER`, `END`, `DECIMAL`, `SPECIAL_VALUE` and `RANGE`. A
+  constraint is the name of its option in upper case, such as `EXCLUSIVE_MIN`. The reason, the index
+  and the constraint are the same in every port, and a message is this port's own.
 - **A refusal can be logged whatever the text.** Its message shows one character at most, and a
-  control character or one beyond ASCII as an escape. It does not hold the text.
+  control character or one beyond ASCII as an escape, and no attribute holds the text. The traceback
+  of an error that was caught does hold it, as any exception's does. A caller who keeps errors drops
+  that with `error.with_traceback(None)`.
 - **An argument of the wrong type is a `TypeError`**, also from a read whose name begins `try_`. A
   text is a `str`, so bytes are decoded first.
 - **`format_float` writes a `float` so that it reads back.** A finite one is as `repr` writes it. A
@@ -278,12 +295,12 @@ only indicative:
 | Read                                                        |            Time | Python's own |
 | ----------------------------------------------------------- | --------------: | -----------: |
 | `parse_int64("12345")`                                      |          0.7 µs | `int`, 0.03 µs |
-| `parse_float("-1234.56")`                                   |          0.6 µs | `float`, 0.04 µs |
+| `parse_float("-1234.56")`                                   |          0.7 µs | `float`, 0.04 µs |
 | `parse_decimal("-1234.56")`                                 |          1.0 µs | `Decimal`, 0.08 µs |
 | `parse_float32("-1234.56")`                                 |          1.5 µs |              |
-| `parse("-1234.56")`, to its form                            |          1.2 µs |              |
-| 1,024 digits, to a `float`, a `Decimal` and an `int`        |  2.4, 25, 10 µs |              |
-| The slowest text of 1,024 bytes, judged by the widest bounds |          370 µs |              |
+| `parse("-1234.56")`, to its form                            |          1.1 µs |              |
+| 1,024 digits, to a `float`, a `Decimal` and an `int`        |  2.4, 26, 10 µs |              |
+| The slowest found: 1,024 bytes to a binary32, with the widest bounds and step | 880 µs |              |
 | `scan`, each of the 400,000 numbers of 4 MB                 |          0.8 µs |              |
 
 ## Conformance

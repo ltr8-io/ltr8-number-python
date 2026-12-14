@@ -1,18 +1,16 @@
 """The refusals of a text."""
 
-from __future__ import annotations
-
 from typing import Literal, TypeAlias
 
 Reason: TypeAlias = Literal["CHARACTER", "END", "DECIMAL", "SPECIAL_VALUE", "RANGE"]
 Constraint: TypeAlias = Literal[
-    "min_length",
-    "max_length",
-    "min",
-    "exclusive_min",
-    "max",
-    "exclusive_max",
-    "multiple_of",
+    "MIN_LENGTH",
+    "MAX_LENGTH",
+    "MIN",
+    "EXCLUSIVE_MIN",
+    "MAX",
+    "EXCLUSIVE_MAX",
+    "MULTIPLE_OF",
 ]
 
 
@@ -28,8 +26,10 @@ class NumberSyntaxError(NumberError):
     Raised when a text is not a number of the grammar, or is one that the type read to cannot hold.
 
     ``str(error)`` is for reading and may be logged whatever the text. It shows at most one
-    character of it, with a control character or one beyond ASCII as an escape. The text itself is
-    not kept, so an error does not hold on to the document that a number was read from.
+    character of it, with a control character or one beyond ASCII as an escape. No attribute holds
+    the text. The traceback of an error that was caught does, with the document a number was read
+    from, as that of any exception holds what its frames did: ``error.with_traceback(None)`` lets
+    go of it.
 
     Attributes:
         reason: Why the text was refused.
@@ -67,8 +67,8 @@ class NumberConstraintError(NumberError):
     ``str(error)`` is for reading, and shows nothing of the text.
 
     Attributes:
-        constraint: The option broken, by the name it is passed by, such as ``'max_length'`` or
-            ``'exclusive_min'``. ``'max_length'`` is also the refusal of an ``int`` or a ``Decimal``
+        constraint: The option broken, by its name in upper case, such as ``'MAX_LENGTH'`` or
+            ``'EXCLUSIVE_MIN'``. ``'MAX_LENGTH'`` is also the refusal of an ``int`` or a ``Decimal``
             that has more digits than that when it is written out with no exponent.
     """
 

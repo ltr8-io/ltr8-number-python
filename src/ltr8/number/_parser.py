@@ -1,7 +1,5 @@
 """A parser of numbers: its options, and the reads to a value."""
 
-from __future__ import annotations
-
 import math
 import sys
 from collections.abc import Callable
@@ -127,26 +125,26 @@ class NumberParser:
         if refuse_overflow:
             self._options["refuse_overflow"] = True
 
-    def parse_int64(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> int:
+    def parse_int64(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> int:
         """The number as an ``int`` that a signed integer of 64 bits holds."""
         return self._integer(text, pos, endpos, int64=True)
 
-    def try_parse_int64(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> int | None:
+    def try_parse_int64(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> int | None:
         """As ``parse_int64``, with None in place of any refusal."""
         return attempt(self.parse_int64, text, pos, endpos)
 
-    def parse_int(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> int:
+    def parse_int(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> int:
         """
         The number as an ``int``. A decimal of more digits than the grammar's ``max_length``, when
         it is written out with no exponent, is refused for that.
         """
         return self._integer(text, pos, endpos, int64=False)
 
-    def try_parse_int(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> int | None:
+    def try_parse_int(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> int | None:
         """As ``parse_int``, with None in place of any refusal."""
         return attempt(self.parse_int, text, pos, endpos)
 
-    def parse_decimal(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> Decimal:
+    def parse_decimal(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> Decimal:
         """
         The exact number as a ``Decimal``, its places as written: ``1.50`` keeps two. No context
         rounds it. A zero has no sign, and no exponent above 0. One of more digits than the
@@ -171,12 +169,12 @@ class NumberParser:
         return value
 
     def try_parse_decimal(
-        self, text: str, pos: int = 0, endpos: int = sys.maxsize
+        self, text: str, /, pos: int = 0, endpos: int = sys.maxsize
     ) -> Decimal | None:
         """As ``parse_decimal``, with None in place of any refusal."""
         return attempt(self.parse_decimal, text, pos, endpos)
 
-    def parse_float(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> float:
+    def parse_float(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> float:
         """
         The ``float`` nearest the number, ties to even. It is an infinity past the greatest float,
         unless ``refuse_overflow`` refuses that, and ``-0.0`` of a negative zero.
@@ -195,11 +193,13 @@ class NumberParser:
         self._judge(match)
         return value
 
-    def try_parse_float(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> float | None:
+    def try_parse_float(
+        self, text: str, /, pos: int = 0, endpos: int = sys.maxsize
+    ) -> float | None:
         """As ``parse_float``, with None in place of any refusal."""
         return attempt(self.parse_float, text, pos, endpos)
 
-    def parse_float32(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> float:
+    def parse_float32(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> float:
         """
         The IEEE 754 binary32 nearest the number, as the ``float`` of the same value. It is rounded
         once, from the exact value, where a ``float`` rounded again may be another. Past the
@@ -212,11 +212,13 @@ class NumberParser:
             return special_float(match["sign"], match["nan"] is not None)
         return self._nearest(match, _magnitude(match), _BINARY32)
 
-    def try_parse_float32(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> float | None:
+    def try_parse_float32(
+        self, text: str, /, pos: int = 0, endpos: int = sys.maxsize
+    ) -> float | None:
         """As ``parse_float32``, with None in place of any refusal."""
         return attempt(self.parse_float32, text, pos, endpos)
 
-    def parse_hex_float(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> float:
+    def parse_hex_float(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> float:
         """
         The ``float`` nearest a hexadecimal float, ``0x1.8p3``, with the infinities and the zeros of
         ``parse_float``. No other read takes a text of this form, and this one takes no other.
@@ -224,12 +226,12 @@ class NumberParser:
         return self._hex_float(text, pos, endpos, _BINARY64)
 
     def try_parse_hex_float(
-        self, text: str, pos: int = 0, endpos: int = sys.maxsize
+        self, text: str, /, pos: int = 0, endpos: int = sys.maxsize
     ) -> float | None:
         """As ``parse_hex_float``, with None in place of any refusal."""
         return attempt(self.parse_hex_float, text, pos, endpos)
 
-    def parse_hex_float32(self, text: str, pos: int = 0, endpos: int = sys.maxsize) -> float:
+    def parse_hex_float32(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> float:
         """
         The IEEE 754 binary32 nearest a hexadecimal float, as the ``float`` of the same value,
         rounded once as ``parse_float32`` rounds.
@@ -237,7 +239,7 @@ class NumberParser:
         return self._hex_float(text, pos, endpos, _BINARY32)
 
     def try_parse_hex_float32(
-        self, text: str, pos: int = 0, endpos: int = sys.maxsize
+        self, text: str, /, pos: int = 0, endpos: int = sys.maxsize
     ) -> float | None:
         """As ``parse_hex_float32``, with None in place of any refusal."""
         return attempt(self.parse_hex_float32, text, pos, endpos)
@@ -333,7 +335,7 @@ class NumberParser:
         options = [f"{name}={_shown(value)}" for name, value in self._options.items()]
         return f"NumberParser({', '.join([repr(self._grammar), *options])})"
 
-    def __reduce__(self) -> tuple[Callable[[], NumberParser], tuple[()]]:
+    def __reduce__(self) -> tuple[Callable[[], "NumberParser"], tuple[()]]:
         return partial(NumberParser, self._grammar, **self._options), ()
 
 
