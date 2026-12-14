@@ -279,11 +279,11 @@ only indicative:
 | ----------------------------------------------------------- | --------------: | -----------: |
 | `parse_int64("12345")`                                      |          0.7 µs | `int`, 0.03 µs |
 | `parse_float("-1234.56")`                                   |          0.6 µs | `float`, 0.04 µs |
-| `parse_decimal("-1234.56")`                                 |          0.8 µs | `Decimal`, 0.08 µs |
+| `parse_decimal("-1234.56")`                                 |          1.0 µs | `Decimal`, 0.08 µs |
 | `parse_float32("-1234.56")`                                 |          1.5 µs |              |
 | `parse("-1234.56")`, to its form                            |          1.2 µs |              |
-| 1,024 digits, to a `float`, a `Decimal` and an `int`        | 2.4, 4.7, 30 µs |              |
-| The slowest text of 1,024 bytes, judged by the widest bounds |          390 µs |              |
+| 1,024 digits, to a `float`, a `Decimal` and an `int`        |  2.4, 25, 10 µs |              |
+| The slowest text of 1,024 bytes, judged by the widest bounds |          370 µs |              |
 | `scan`, each of the 400,000 numbers of 4 MB                 |          0.8 µs |              |
 
 ## Conformance
@@ -300,6 +300,7 @@ ruff format --check
 mypy
 scripts/fetch-suite.sh               # fetches the project's conformance suite into .suite/
 pytest
+python tests/pure_decimal.py         # the tests again, with the decimal module that is in Python
 python -m build
 twine check --strict dist/*
 scripts/smoke.sh                     # installs the wheel into a fresh environment and imports it

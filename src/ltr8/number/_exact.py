@@ -15,8 +15,9 @@ from typing import TypeAlias
 
 Exact: TypeAlias = tuple[int, int, int]
 
-# A process may lower the digits that ``int(text)`` reads, but not below this.
-_ALWAYS_READ = sys.int_info.str_digits_check_threshold
+# A process may lower the decimal digits that ``int`` reads and ``str`` writes, but not below this.
+_ALWAYS = sys.int_info.str_digits_check_threshold
+_PAST_ALWAYS: int = 10**_ALWAYS
 
 # A text may write an exponent of a thousand digits. One past these ends is held as if it were at
 # the end, which changes no answer: the value there is already beyond every bound in size, is
@@ -33,9 +34,32 @@ _GREATEST_TWO = 35_000
 
 def digits_to_int(digits: str) -> int:
     """The integer that decimal digits write, whatever ``sys.set_int_max_str_digits`` says."""
-    if len(digits) <= _ALWAYS_READ:
+    if len(digits) <= _ALWAYS:
         return int(digits)
-    return int(Decimal(digits))
+    return digits_to_int(digits[:-_ALWAYS]) * _PAST_ALWAYS + int(digits[-_ALWAYS:])
+
+
+def int_to_digits(number: int) -> str:
+    """The decimal digits of an integer that is not negative, as ``digits_to_int`` reads them."""
+    if number < _PAST_ALWAYS:
+        return str(number)
+    rest, last = divmod(number, _PAST_ALWAYS)
+    return f"{int_to_digits(rest)}{last:0{_ALWAYS}}"
+
+
+def make_decimal(negative: bool, digits: str, exponent: int) -> Decimal:
+    """
+    The decimal of those digits and that exponent, exactly. Where Python is built without the
+    library that ``decimal`` is written for, ``decimal`` is in Python, and reads a text and an
+    ``int`` by way of ``int`` and ``str``, with their limit.
+    """
+    if len(digits) <= _ALWAYS:
+        return Decimal(f"{'-' if negative else ''}{digits}e{exponent}")
+    return Decimal((int(negative), tuple(map(int, digits)), exponent))
+
+
+def int_to_decimal(number: int) -> Decimal:
+    return make_decimal(number < 0, int_to_digits(abs(number)), 0)
 
 
 def of_decimal(unscaled: int, exponent: int) -> Exact:
@@ -82,6 +106,18 @@ def is_multiple(value: Exact, step: Exact) -> bool:
     if fives > 0:
         number *= pow(5, fives, divisor)
     return not number % divisor
+
+
+def canonical(value: Exact) -> Exact:
+    """The same value, with no factor of ten in its number."""
+    number, twos, fives = value
+    if not number:
+        return 0, 0, 0
+    while not number % 10:
+        number //= 10
+        twos += 1
+        fives += 1
+    return number, twos, fives
 
 
 def quotient(value: Exact, step: Exact) -> tuple[int, int]:

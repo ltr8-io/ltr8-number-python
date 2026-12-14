@@ -49,6 +49,11 @@ jobs:
       - name: Test
         run: pytest
 
+      # Some Pythons are built with no `_decimal`, and have `decimal` in Python: the runner's 3.15.2
+      # is one. Its answers have to be the same on any.
+      - name: Test with decimal in Python
+        run: python tests/pure_decimal.py
+
       - name: Build
         run: python -m build
 

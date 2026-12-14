@@ -18,6 +18,7 @@ import struct
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from decimal import Decimal
 from functools import cache, partial
@@ -190,8 +191,20 @@ FORMATS = {
 # What the library answers, as the suite states it.
 
 
+@contextmanager
+def _any_digits() -> Iterator[None]:
+    """Lets this reader write and read an ``int`` of any size, under whatever limit it is run."""
+    digits = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(0)
+    try:
+        yield
+    finally:
+        sys.set_int_max_str_digits(digits)
+
+
 def _written_out(value: int) -> str:
-    return str(Decimal(value))
+    with _any_digits():
+        return str(value)
 
 
 def _present(**parts: str | int | None) -> dict[str, str | int]:
@@ -320,11 +333,12 @@ def _typed_reads(
 def _parsers(case: Case, grammar: NumberGrammar) -> Iterator[NumberParser]:
     """The case's parser, its bounds each a ``Decimal``, and again with those an ``int`` can be."""
     options = {name: value for name, value in case.options.items() if name not in _GRAMMAR}
-    bounds = {name: text for name, text in options.items() if name in BOUNDS}
-    yield NumberParser(grammar, **options | {name: Decimal(text) for name, text in bounds.items()})
-    whole = {name: int(Decimal(t)) for name, t in bounds.items() if re.fullmatch("-?[0-9]+", t)}
+    texts = {name: text for name, text in options.items() if name in BOUNDS}
+    with _any_digits():
+        decimals = {name: Decimal(text) for name, text in texts.items()}
+        whole = {name: int(t) for name, t in texts.items() if re.fullmatch("-?[0-9]+", t)}
+    yield NumberParser(grammar, **options | decimals)
     if whole:
-        decimals = {name: Decimal(text) for name, text in bounds.items()}
         yield NumberParser(grammar, **options | decimals | whole)
 
 

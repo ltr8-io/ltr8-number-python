@@ -1,6 +1,7 @@
 """The values that a form is, which no case of the suite states."""
 
 import math
+import sys
 from decimal import Decimal
 from fractions import Fraction
 
@@ -161,6 +162,29 @@ def test_a_form_holds_a_number_past_every_type_whole() -> None:
     assert isinstance(form, FloatForm)
     assert form.unscaled == 15
     assert form.scale == 1 - (10**1_000 - 1)
+
+
+def test_a_form_of_many_digits_under_the_least_limit_on_them() -> None:
+    wide = NumberGrammar(max_length=1_024, allow_radix_prefixes=True)
+    numbers = [10**639, 10**640 - 1, 10**640, 10**1_000 + 7, 7 * 10**1_020]
+    texts = [(str(number), f"0x{number:x}", f"{number}.5") for number in numbers]
+    digits = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(sys.int_info.str_digits_check_threshold)
+    try:
+        for number, (decimal, hexadecimal, half) in zip(numbers, texts, strict=True):
+            for text in (decimal, f"-{decimal}", hexadecimal, f"-{hexadecimal}"):
+                form = wide.parse(text)
+                assert isinstance(form, IntegerForm | BasedIntegerForm)
+                assert abs(form.value) == number
+                assert "".join(map(str, form.to_decimal().as_tuple().digits)) == decimal
+                assert form.to_decimal().is_signed() == text.startswith("-")
+            exact = wide.parse(half)
+            assert isinstance(exact, FloatForm)
+            assert exact.unscaled == number * 10 + 5
+            assert "".join(map(str, exact.to_decimal().as_tuple().digits)) == f"{decimal}5"
+            assert wide.parse_rational(f"{decimal}/7").to_fraction() == Fraction(number, 7)
+    finally:
+        sys.set_int_max_str_digits(digits)
 
 
 def test_a_form_is_equal_to_one_written_alike() -> None:

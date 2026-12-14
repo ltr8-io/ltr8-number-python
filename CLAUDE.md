@@ -54,6 +54,7 @@ ruff format --check
 mypy                                 # --strict, over src and tests
 scripts/fetch-suite.sh               # the conformance suite, into .suite/, at SUITE_PIN
 pytest
+python tests/pure_decimal.py         # the tests again, with decimal in Python
 python -m build
 twine check --strict dist/*
 scripts/smoke.sh                     # installs the wheel into a fresh environment, imports it
@@ -133,9 +134,12 @@ Each is easy to break silently; the test that holds it is named.
 - **What surrounds a read changes no answer**: not a `decimal` context of one digit that traps every
   signal, nor `sys.set_int_max_str_digits` at its least
   (`test_conformance_suite.py::test_answers_alike_whatever_surrounds_it`, which runs the whole suite
-  so). So an integer of many digits goes through `digits_to_int` and never `int(text)`, and no
-  arithmetic is done on a `Decimal`: its constructor, `copy_abs` and comparison with zero take no
-  context, where `+`, `%` and `abs` do.
+  so). No arithmetic is done on a `Decimal`: its constructor and `as_tuple` take no context, where
+  `+`, `%` and `abs` do.
+- **An `int` of many digits is read by `digits_to_int`, written by `int_to_digits`, and made a
+  `Decimal` by `int_to_decimal`.** `Decimal` is no way round the limit on digits. A Python may be
+  built with no `_decimal`, and its `decimal` is then in Python, and goes by `int(text)` and
+  `str(int)` itself (`tests/pure_decimal.py`, which runs every test so).
 - **A refusal's index is where the longest prefix that the format admits ends.** The two expressions
   of a format agree on every text of four characters, under every setting of the switches
   (`test_patterns.py`). A change to one is a change to both.

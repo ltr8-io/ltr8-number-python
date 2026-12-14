@@ -12,7 +12,15 @@ from typing import Any, NamedTuple, final
 
 from ._bounds import Bounds
 from ._errors import NumberSyntaxError
-from ._exact import Exact, digits_to_int, nearest_float, of_binary, of_decimal
+from ._exact import (
+    Exact,
+    digits_to_int,
+    int_to_decimal,
+    int_to_digits,
+    nearest_float,
+    of_binary,
+    of_decimal,
+)
 from ._forms import (
     based_float,
     digits_refusal,
@@ -146,19 +154,19 @@ class NumberParser:
         """
         grammar = self._grammar
         match = grammar._read(grammar._number, text, pos, endpos)
-        integer, fraction, exponent_sign, exponent = match.group(
-            "integer", "fraction", "exponent_sign", "exponent"
+        sign, integer, fraction, exponent_sign, exponent = match.group(
+            "sign", "integer", "fraction", "exponent_sign", "exponent"
         )
         if integer is not None or fraction is not None:
             value = exact_decimal(
-                unseparated(match.group()),
+                sign,
                 integer,
                 fraction,
                 exponent_of(exponent_sign, exponent),
                 grammar._max_length,
             )
         else:
-            value = Decimal(signed(match["sign"], _based(match)))
+            value = int_to_decimal(signed(sign, _based(match)))
         self._judge(match)
         return value
 
@@ -311,10 +319,15 @@ class NumberParser:
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, NumberParser):
             return NotImplemented
-        return self._grammar == other._grammar and self._options == other._options
+        return self._settings() == other._settings()
 
     def __hash__(self) -> int:
-        return hash((self._grammar, frozenset(self._options.items())))
+        return hash(self._settings())
+
+    def _settings(self) -> tuple[object, ...]:
+        # A bound counts by its value, so that an ``int`` and a ``Decimal`` of one number are alike.
+        bounds = None if self._bounds is None else self._bounds.settings()
+        return self._grammar, self._allow_integral_decimals, self._refuse_overflow, bounds
 
     def __repr__(self) -> str:
         options = [f"{name}={_shown(value)}" for name, value in self._options.items()]
@@ -325,9 +338,9 @@ class NumberParser:
 
 
 def _shown(option: object) -> str:
-    # An int of many digits is written through Decimal, since a process may have ``repr`` refuse it.
+    # A process may have ``repr`` refuse an int of many digits.
     if isinstance(option, int) and not isinstance(option, bool):
-        return str(Decimal(option))
+        return f"{'-' if option < 0 else ''}{int_to_digits(abs(option))}"
     return repr(option)
 
 

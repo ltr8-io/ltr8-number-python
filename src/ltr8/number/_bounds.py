@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from ._errors import Constraint, NumberConstraintError
-from ._exact import Exact, compare, digits_to_int, is_multiple, quotient
+from ._exact import Exact, canonical, compare, digits_to_int, is_multiple, quotient
 
 _MOST_DIGITS = 1_024
 _LARGEST_INT = 10**_MOST_DIGITS
@@ -58,6 +58,13 @@ class Bounds:
             raise ValueError(
                 f"no multiple of multiple_of meets both {lower.constraint} and {upper.constraint}"
             )
+
+    def settings(self) -> tuple[object, ...]:
+        """What makes two alike: their options, each by its value."""
+        return tuple(
+            None if bound is None else (bound.constraint, canonical(bound.exact))
+            for bound in (self._lower, self._upper, self._step)
+        )
 
     def check(self, value: Exact) -> None:
         """Raises the refusal of the first of the bounds and the step that ``value`` breaks."""
