@@ -41,17 +41,17 @@ PARSER = NumberParser(WIDE, refuse_overflow=True)
             ".nan",
             "SPECIAL_VALUE",
             0,
-            "a special value is neither an integer nor a decimal",
+            "a special value at index 0 is neither an integer nor a decimal",
         ),
         (
             "parse_int64",
             "9223372036854775808",
             "RANGE",
             0,
-            "the value is outside the range of a signed integer of 64 bits",
+            "the value at index 0 is outside the range of a signed integer of 64 bits",
         ),
-        ("parse_float", "1e999", "RANGE", 0, "the value rounds to an infinity"),
-        ("parse_float32", "1e40", "RANGE", 0, "the value rounds to an infinity"),
+        ("parse_float", "1e999", "RANGE", 0, "the value at index 0 rounds to an infinity"),
+        ("parse_float32", "1e40", "RANGE", 0, "the value at index 0 rounds to an infinity"),
     ],
 )
 def test_says_why_and_where(read: str, text: str, reason: str, index: int, message: str) -> None:
@@ -63,6 +63,38 @@ def test_says_why_and_where(read: str, text: str, reason: str, index: int, messa
     with pytest.raises(NumberSyntaxError) as caught:
         getattr(PARSER, read)(f"1, {text} ", 3, 3 + len(text))
     assert (caught.value.reason, caught.value.index) == (reason, index + 3)
+
+
+@pytest.mark.parametrize(
+    ("read", "text", "reason", "message"),
+    [
+        (
+            "parse_int64",
+            "xx9223372036854775808",
+            "RANGE",
+            "the value at index 2 is outside the range of a signed integer of 64 bits",
+        ),
+        ("parse_float", "xx1e999", "RANGE", "the value at index 2 rounds to an infinity"),
+        (
+            "parse_int",
+            "xx.nan",
+            "SPECIAL_VALUE",
+            "a special value at index 2 is neither an integer nor a decimal",
+        ),
+        (
+            "parse_decimal",
+            "xx-.inf",
+            "SPECIAL_VALUE",
+            "a special value at index 2 is neither an integer nor a decimal",
+        ),
+    ],
+)
+def test_states_the_index_of_a_value_in_a_part_of_a_text(
+    read: str, text: str, reason: str, message: str
+) -> None:
+    with pytest.raises(NumberSyntaxError) as caught:
+        getattr(PARSER, read)(text, 2)
+    assert (caught.value.reason, caught.value.index, str(caught.value)) == (reason, 2, message)
 
 
 @pytest.mark.parametrize(
@@ -209,6 +241,14 @@ _REFUSED: list[tuple[str, dict[str, Any], str]] = [
     ("parse", {}, "7654321e"),
     ("parse", {}, "QZX"),
     ("parse", {}, "\ud800QZX"),
+    # Refused at the character itself, each of a kind that a message might write another way.
+    ("parse", {}, "1\u00e9"),
+    ("parse", {}, "1\u20ac"),
+    ("parse", {}, "1\U0001f600"),
+    ("parse", {}, "1\ud800"),
+    ("parse", {}, "1\u202e"),
+    ("parse", {}, "\u0661"),
+    ("parse_int", {}, "1$"),
     ("parse", {"max_length": 5}, "7654321QZX\u00e9"),
     ("parse", {"min_length": 20}, "7654321QZX"),
     ("parse_int", {}, "7654321.5"),
@@ -257,8 +297,25 @@ def test_a_refusal_holds_nothing_of_the_text() -> None:
     for text, error in refusals:
         held = [str(error), repr(error), repr(error.args), repr(vars(error))]
         held += getattr(error, "__notes__", [])
+        # A character of the text, written as itself, as an escape in either case, or by its name.
+        pieces = {"QZX", "7654321", "Q", "Z", "$"}
+        for character in {c for c in text if not c.isascii()}:
+            code = ord(character)
+            pieces |= {
+                character,
+                ascii(character)[1:-1],
+                ascii(character)[1:-1].upper(),
+                f"U+{code:04X}",
+                f"U+{code:04x}",
+                f"u{code:04x}",
+                f"{code:#x}",
+                f"{code:04X}",
+            }
         for part in held:
-            for piece in ("QZX", "7654321", "\u00e9", "\u20ac", "\U0001f600", "\ud800"):
-                assert piece not in part, (text, part)
+            for piece in pieces:
+                assert piece not in part, (text, piece, part)
+        # No character quoted: the one apostrophe of "the parser's min" is a possessive.
+        assert str(error).count("'") < 2, (text, str(error))
+        assert '"' not in str(error), (text, str(error))
         assert error.__cause__ is None, text
         assert error.__context__ is None, text

@@ -13,8 +13,9 @@ What each version of `ltr8-number` changed. The versions are the project's, the 
   names the character: its message is `no number goes on at index 2`, where it was
   `no number goes on with 'x' at index 2`. No attribute, cause or context ever held the text
   ([#45](https://github.com/ltr8-io/ltr8-number/issues/45)).
-- Changed: the suite is read at the hub's commit that counts lengths in code points.
-
+- Changed: the message of a `SPECIAL_VALUE` and of a `RANGE` refusal states the index, as the others
+  do: `the value at index 2 is outside the range of a signed integer of 64 bits`. The index was
+  always in `error.index`.
 - Added: the library. `NumberGrammar` reads a number's text in full to its form, under RFC 8259's
   grammar or a wider one, and a rational and a complex number beside it. `NumberParser` reads one to
   an `int`, a `float` or a `decimal.Decimal`, and judges its exact value by bounds
