@@ -60,8 +60,10 @@ twine check --strict dist/*
 scripts/smoke.sh                     # installs the wheel into a fresh environment, imports it
 ```
 
-CI runs the job on Python 3.11, the oldest `pyproject.toml` admits, and on the newest released line,
-3.15.
+CI runs the job on Python 3.11.0, the oldest `pyproject.toml` admits, on `ubuntu-24.04`, since
+`actions/setup-python` has no 3.11 before 3.11.15 for `ubuntu-26.04`, and on the newest released
+line, 3.15, on `ubuntu-26.04`. The job is named `Python 3.11`, as `main`'s protection asks. CPython
+3.11.0 to 3.11.4 has a fault in `re` that a pattern may meet.
 
 - The tests run against `src/`, with nothing installed. `scripts/smoke.sh` takes the one wheel in
   `dist/`, so `dist/` holds only what the build just left there.
@@ -146,6 +148,14 @@ Each is easy to break silently; the test that holds it is named.
   (`test_patterns.py`). A change to one is a change to both.
 - **A digit is one of ASCII's ten.** `\d` and `str.isdigit` take others, and the suite at the pin
   would not show it (`test_refusals.py`).
+- **Nothing in the body of a possessive group may fail at or after a repeat.** CPython 3.11.0 to
+  3.11.4 has a fault in `re`: such a group does not go back, so `1__` is refused at the wrong index
+  and `1_.5` is read as a number. The group of separators is `(?:_[0-9][0-9]*+)*+`: its body fails
+  at the digit that follows `_`, before a repeat. A look-ahead that holds a repeat fails in the same
+  way. The form costs what the earlier possessive form did, in time and in memory, where a plain
+  group would keep far more. The patterns are held to plain ones, on each Python, under every
+  setting of the switches, over texts of every format, those of a base after its prefix among them
+  (`test_patterns.py::test_a_pattern_with_a_possessive_repeat_matches_as_one_with_none_does`).
 - **`re` holds nothing for each character of a text**, since a run of digits is possessive
   (`test_patterns.py::test_holds_nothing_for_each_character`). A scan has no limit of length, and
   otherwise would hold over 60 bytes for each separator.
