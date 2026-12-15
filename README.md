@@ -275,7 +275,8 @@ Only a grammar makes a form.
 
 - **The reasons are five**: `CHARACTER`, `END`, `DECIMAL`, `SPECIAL_VALUE` and `RANGE`. A
   constraint is the name of its option in upper case, such as `EXCLUSIVE_MIN`. The reason, the index
-  and the constraint are the same in every port, and a message is this port's own.
+  and the constraint are the same in every port, and a message is this port's own. A minor version
+  may add a reason or a constraint; a caller that matches every one keeps a default arm.
 - **A refusal can be logged whatever the text.** Its message shows one character at most, and a
   control character or one beyond ASCII as an escape, and no attribute holds the text. The traceback
   of an error that was caught does hold it, as any exception's does. A caller who keeps errors drops
