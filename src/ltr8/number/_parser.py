@@ -306,7 +306,8 @@ class NumberParser:
     def _judge_overflow(self, match: Match[str], value: float) -> None:
         """Refuses an infinity that a number, and no special value, was rounded to."""
         if self._refuse_overflow and math.isinf(value):
-            raise NumberSyntaxError("the value rounds to an infinity", "RANGE", match.start())
+            at = match.start()
+            raise NumberSyntaxError(f"the value at index {at} rounds to an infinity", "RANGE", at)
 
     def _judge(self, match: Match[str]) -> None:
         """Judges the exact value of a ``number`` by the bounds and the step."""
@@ -352,8 +353,9 @@ def _is_special(match: Match[str]) -> bool:
 
 
 def _out_of_int64(match: Match[str]) -> NumberSyntaxError:
+    at = match.start()
     return NumberSyntaxError(
-        "the value is outside the range of a signed integer of 64 bits", "RANGE", match.start()
+        f"the value at index {at} is outside the range of a signed integer of 64 bits", "RANGE", at
     )
 
 
@@ -369,8 +371,9 @@ def _based(match: Match[str]) -> int:
         return based_to_int(octal, 8)
     if binary is not None:
         return based_to_int(binary, 2)
+    at = match.start()
     raise NumberSyntaxError(
-        "a special value is neither an integer nor a decimal", "SPECIAL_VALUE", match.start()
+        f"a special value at index {at} is neither an integer nor a decimal", "SPECIAL_VALUE", at
     )
 
 

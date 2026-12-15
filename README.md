@@ -125,11 +125,10 @@ Each is off unless it is `True`. `1.` and `01` are refused under every grammar, 
 | A number, a rational, a complex, a hexadecimal float |                        128 |       1,024 |
 
 The limit is this library's, and no standard's. It protects a program that takes texts from
-elsewhere and sets no limit of its own. It counts code points, so that every port refuses the same texts
-whatever the width of a character: a `str` is a sequence of them, and a lone surrogate is one. A
-text that is not ASCII is not a number, so the count rarely settles more than a refusal for the
-length. A caller who needs longer ones says so in the
-grammar:
+elsewhere and sets no limit of its own. It counts code points, so that every port refuses the same
+texts whatever the width of a character: a `str` is a sequence of them, and a lone surrogate is
+one. A text that is not ASCII is not a number, so the count rarely settles more than a refusal for
+the length. A caller who needs longer ones says so in the grammar:
 
 ```python
 long = NumberGrammar(max_length=1_024)
@@ -138,7 +137,17 @@ NumberParser(long).parse_int("9" * 1_000) == 10**1_000 - 1  # True
 
 - **The length is judged first**, before any character is read. A text past it is refused as a
   `NumberConstraintError` whose constraint is `MAX_LENGTH`, and one that is malformed as a
-  `NumberSyntaxError`. `min_length` sets the least length in the same way.
+  `NumberSyntaxError`. `min_length` sets the least length in the same way. The message states the
+  limit, in code points:
+
+  ```python
+  try:
+      NumberParser().parse_int("9" * 129)
+  except NumberConstraintError as error:
+      error.constraint  # 'MAX_LENGTH'
+      str(error)  # 'the text is longer than the maximum length of 128 code points'
+  ```
+
 - **An `int` and a `Decimal` are held to it twice**: in their text, and in the digits they have when
   written out with no exponent. So `1e400` is refused though it is short, and the message says
   which:
@@ -151,8 +160,8 @@ NumberParser(long).parse_int("9" * 1_000) == 10**1_000 - 1  # True
       str(error)  # 'the value has more than 128 digits when it is written out with no exponent'
   ```
 
-- **It bounds the text and not the value.** `1e12` is four code points. A caller who wants no large number
-  sets `max`.
+- **It bounds the text and not the value.** `1e12` is four code points. A caller who wants no
+  large number sets `max`.
 - **A scan has no limit.** It builds nothing.
 - **A text past 1,024 is not read by this library**, and no option lifts that. It takes a parser of
   one's own.
@@ -293,8 +302,8 @@ Only a grammar makes a form.
 ## Speed
 
 A scan takes time in line with the number it finds, and a document's numbers time in line with the
-document. Every other read is of at most 1,024 code points. Measured on Python 3.15, on one machine, and
-only indicative:
+document. Every other read is of at most 1,024 code points. Measured on Python 3.15, on one
+machine, and only indicative:
 
 | Read                                                        |            Time | Python's own |
 | ----------------------------------------------------------- | --------------: | -----------: |

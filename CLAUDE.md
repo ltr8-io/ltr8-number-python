@@ -136,8 +136,10 @@ Each is easy to break silently; the test that holds it is named.
   an `int` where it is one. A case is never changed to fit the port.
 - **A length is a count of code points** (`test_length.py`): at the limit, one under and one over,
   for a character of each width and a lone surrogate, and a range of a larger text.
-- **A refusal holds nothing of the text** (`test_refusals.py::test_a_refusal_holds_nothing_of_the_text`):
-  not its message, args, notes, cause or context, for every way to refuse.
+- **A refusal holds nothing of the text**
+  (`test_refusals.py::test_a_refusal_holds_nothing_of_the_text`): not its message, args, notes,
+  cause or context, for every way to refuse, with a refusal at a character outside ASCII, each
+  character looked for as itself, as an escape and as `U+XXXX`, and no quoted character.
 - **The suite's reader passes over nothing it does not know** (`test_suite_reader.py`).
   `suite_reader.py` knows nothing of numbers, so that another port can take it.
 - **What surrounds a read changes no answer**: not a `decimal` context of one digit that traps every
