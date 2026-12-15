@@ -19,7 +19,8 @@ by the project's conformance suite.
 ## Requirements
 
 - Python 3.11 or later.
-- No dependencies: the library imports nothing outside the standard library.
+- No dependencies: the library imports nothing outside the standard library. A length in code
+  points is a `str`'s own length, so it takes no help from ltr8-unicode-units.
 - Typed: the package carries `py.typed`, and its own types pass `mypy --strict`.
 
 Nothing is released yet, so there is no package to install.
@@ -49,7 +50,7 @@ try:
 except NumberSyntaxError as error:
     error.reason  # 'CHARACTER'
     error.index  # 2
-    str(error)  # "no number goes on with 'x' at index 2"
+    str(error)  # 'no number goes on at index 2'
 
 try:
     parser.parse_float("-1")
@@ -124,8 +125,10 @@ Each is off unless it is `True`. `1.` and `01` are refused under every grammar, 
 | A number, a rational, a complex, a hexadecimal float |                        128 |       1,024 |
 
 The limit is this library's, and no standard's. It protects a program that takes texts from
-elsewhere and sets no limit of its own. It is in bytes of UTF-8, so that every port refuses the same
-texts, and a number has one byte for each character. A caller who needs longer ones says so in the
+elsewhere and sets no limit of its own. It counts code points, so that every port refuses the same texts
+whatever the width of a character: a `str` is a sequence of them, and a lone surrogate is one. A
+text that is not ASCII is not a number, so the count rarely settles more than a refusal for the
+length. A caller who needs longer ones says so in the
 grammar:
 
 ```python
@@ -148,7 +151,7 @@ NumberParser(long).parse_int("9" * 1_000) == 10**1_000 - 1  # True
       str(error)  # 'the value has more than 128 digits when it is written out with no exponent'
   ```
 
-- **It bounds the text and not the value.** `1e12` is four bytes. A caller who wants no large number
+- **It bounds the text and not the value.** `1e12` is four code points. A caller who wants no large number
   sets `max`.
 - **A scan has no limit.** It builds nothing.
 - **A text past 1,024 is not read by this library**, and no option lifts that. It takes a parser of
@@ -277,10 +280,10 @@ Only a grammar makes a form.
   constraint is the name of its option in upper case, such as `EXCLUSIVE_MIN`. The reason, the index
   and the constraint are the same in every port, and a message is this port's own. A minor version
   may add a reason or a constraint; a caller that matches every one keeps a default arm.
-- **A refusal can be logged whatever the text.** Its message shows one character at most, and a
-  control character or one beyond ASCII as an escape, and no attribute holds the text. The traceback
-  of an error that was caught does hold it, as any exception's does. A caller who keeps errors drops
-  that with `error.with_traceback(None)`.
+- **A refusal can be logged whatever the text.** Its message states the reason, the index and,
+  for a length, the limit, and shows no character of the text. No attribute holds the text. The
+  traceback of an error that was caught does hold it, as any exception's does. A caller who keeps
+  errors drops that with `error.with_traceback(None)`.
 - **An argument of the wrong type is a `TypeError`**, also from a read whose name begins `try_`. A
   text is a `str`, so bytes are decoded first.
 - **`format_float` writes a `float` so that it reads back.** A finite one is as `repr` writes it. A
@@ -290,7 +293,7 @@ Only a grammar makes a form.
 ## Speed
 
 A scan takes time in line with the number it finds, and a document's numbers time in line with the
-document. Every other read is of at most 1,024 bytes. Measured on Python 3.15, on one machine, and
+document. Every other read is of at most 1,024 code points. Measured on Python 3.15, on one machine, and
 only indicative:
 
 | Read                                                        |            Time | Python's own |
@@ -301,13 +304,13 @@ only indicative:
 | `parse_float32("-1234.56")`                                 |          1.5 µs |              |
 | `parse("-1234.56")`, to its form                            |          1.1 µs |              |
 | 1,024 digits, to a `float`, a `Decimal` and an `int`        |  2.4, 26, 10 µs |              |
-| The slowest found: 1,024 bytes to a binary32, with the widest bounds and step | 880 µs |              |
+| The slowest found: 1,024 characters to a binary32, with the widest bounds and step | 880 µs |              |
 | `scan`, each of the 400,000 numbers of 4 MB                 |          0.8 µs |              |
 
 ## Conformance
 
 The library passes every case of the project's conformance suite that it asks, kept at the hub, at
-the commit its file `SUITE_PIN` names. It skips the 725 cases of the capability `octets`, which a
+the commit its file `SUITE_PIN` names. It skips the 779 cases of the capability `octets`, which a
 port that reads no octets lacks, and runs the other 7,126. A `bytes` is a `TypeError` here.
 
 ## Building

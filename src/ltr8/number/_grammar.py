@@ -25,7 +25,6 @@ from ._patterns import (
     number_format,
     rational_format,
 )
-from ._utf8_length import is_longer_than, is_shorter_than
 
 _DEFAULT_MAX_LENGTH = 128
 _GREATEST_MAX_LENGTH = 1_024
@@ -53,15 +52,13 @@ def _span(text: str, pos: int, endpos: int) -> tuple[int, int]:
     return start, max(min(index(endpos), size), start)
 
 
-def _syntax_error(text: str, at: int, end: int) -> NumberSyntaxError:
+def _syntax_error(at: int, end: int) -> NumberSyntaxError:
     if at == end:
         return NumberSyntaxError(
             f"the text ends at index {at}, before the number is complete", "END", at
         )
-    # By ``str``'s own method: a subclass's ``__getitem__`` and ``__repr__`` are its own, and a
-    # message shows the character of the text.
-    found = str.__getitem__(text, at)
-    return NumberSyntaxError(f"no number goes on with {found!a} at index {at}", "CHARACTER", at)
+    # The character at ``at`` is not named: a refusal holds nothing of the text.
+    return NumberSyntaxError(f"no number goes on at index {at}", "CHARACTER", at)
 
 
 def check_switch(name: str, value: object) -> None:
@@ -92,8 +89,8 @@ class NumberGrammar:
         allow_radix_prefixes: Admits integers in hexadecimal, octal and binary: ``0xff``, ``0o17``,
             ``0b11``.
         allow_special_values: Admits ``.nan``, and ``.inf`` and ``.infinity`` with a sign or none.
-        min_length: The least length of a text, in bytes of UTF-8.
-        max_length: The greatest length of a text, in bytes of UTF-8, from 1 to 1,024. It also
+        min_length: The least length of a text, in code points.
+        max_length: The greatest length of a text, in code points, from 1 to 1,024. It also
             bounds the digits of an ``int`` or a ``Decimal`` written out with no exponent.
 
     Raises:
@@ -223,7 +220,7 @@ class NumberGrammar:
         start, end = _span(text, pos, endpos)
         stop = self._opening_end(self._number, text, start, end)
         if self._number.whole.fullmatch(text, start, stop) is None:
-            raise _syntax_error(text, stop, end)
+            raise _syntax_error(stop, end)
         return stop
 
     def try_scan(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> int | None:
@@ -233,19 +230,22 @@ class NumberGrammar:
     def _read(self, form: Format, text: str, pos: int, endpos: int) -> Match[str]:
         """The match of the format, or the refusal of the text's length or of its form."""
         start, end = _span(text, pos, endpos)
-        if self._min_length and is_shorter_than(text, start, end, self._min_length):
+        # A length in code points is the range's own: a ``str`` is a sequence of them, and a lone
+        # surrogate is one. By ``str.__len__``'s size, as ``_span`` takes it.
+        length = end - start
+        if length < self._min_length:
             raise NumberConstraintError(
-                f"the text is shorter than the minimum length of {self._min_length} in UTF-8 bytes",
+                f"the text is shorter than the minimum length of {self._min_length} code points",
                 "MIN_LENGTH",
             )
-        if is_longer_than(text, start, end, self._max_length):
+        if length > self._max_length:
             raise NumberConstraintError(
-                f"the text is longer than the maximum length of {self._max_length} in UTF-8 bytes",
+                f"the text is longer than the maximum length of {self._max_length} code points",
                 "MAX_LENGTH",
             )
         match = form.whole.fullmatch(text, start, end)
         if match is None:
-            raise _syntax_error(text, self._opening_end(form, text, start, end), end)
+            raise _syntax_error(self._opening_end(form, text, start, end), end)
         return match
 
     @staticmethod

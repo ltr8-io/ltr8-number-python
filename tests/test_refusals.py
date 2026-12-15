@@ -24,14 +24,14 @@ PARSER = NumberParser(WIDE, refuse_overflow=True)
 @pytest.mark.parametrize(
     ("read", "text", "reason", "index", "message"),
     [
-        ("parse_float", "1.x", "CHARACTER", 2, "no number goes on with 'x' at index 2"),
-        ("parse_float", "1\n", "CHARACTER", 1, r"no number goes on with '\n' at index 1"),
-        ("parse_float", "1\u202e", "CHARACTER", 1, r"no number goes on with '\u202e' at index 1"),
-        ("parse_float", "1\ud800", "CHARACTER", 1, r"no number goes on with '\ud800' at index 1"),
+        ("parse_float", "1.x", "CHARACTER", 2, "no number goes on at index 2"),
+        ("parse_float", "1\n", "CHARACTER", 1, "no number goes on at index 1"),
+        ("parse_float", "1\u202e", "CHARACTER", 1, "no number goes on at index 1"),
+        ("parse_float", "1\ud800", "CHARACTER", 1, "no number goes on at index 1"),
         # A digit of another script is no digit, to any read.
-        ("parse_int", "\u0661", "CHARACTER", 0, r"no number goes on with '\u0661' at index 0"),
-        ("parse_int", "1\u0661", "CHARACTER", 1, r"no number goes on with '\u0661' at index 1"),
-        ("parse_float", "1.1\uff11", "CHARACTER", 3, r"no number goes on with '\uff11' at index 3"),
+        ("parse_int", "\u0661", "CHARACTER", 0, "no number goes on at index 0"),
+        ("parse_int", "1\u0661", "CHARACTER", 1, "no number goes on at index 1"),
+        ("parse_float", "1.1\uff11", "CHARACTER", 3, "no number goes on at index 3"),
         ("parse_float", "1.", "END", 2, "the text ends at index 2, before the number is complete"),
         ("parse_float", "", "END", 0, "the text ends at index 0, before the number is complete"),
         ("parse_int", "1.0", "DECIMAL", 1, "a decimal, at index 1, where an integer is read"),
@@ -98,11 +98,11 @@ def test_names_a_length_of_the_text() -> None:
     with pytest.raises(NumberConstraintError) as caught:
         grammar.parse("x")
     assert caught.value.constraint == "MIN_LENGTH"
-    assert str(caught.value) == "the text is shorter than the minimum length of 2 in UTF-8 bytes"
+    assert str(caught.value) == "the text is shorter than the minimum length of 2 code points"
     with pytest.raises(NumberConstraintError) as caught:
-        grammar.parse("\u00e9\u00e9")
+        grammar.parse("\u00e9\u00e9\u00e9\u00e9")
     assert caught.value.constraint == "MAX_LENGTH"
-    assert str(caught.value) == "the text is longer than the maximum length of 3 in UTF-8 bytes"
+    assert str(caught.value) == "the text is longer than the maximum length of 3 code points"
 
 
 def _errors() -> list[NumberError]:
@@ -188,14 +188,77 @@ class _Odd(str):
 
 
 @pytest.mark.parametrize("read", ["parse_float", "parse_int", "parse_decimal"])
-def test_a_message_shows_the_character_of_a_str_subclass_and_not_its_own(read: str) -> None:
+def test_a_subclass_is_refused_where_its_str_is(read: str) -> None:
     with pytest.raises(NumberSyntaxError) as caught:
         getattr(PARSER, read)(_Odd("1$"))
-    assert str(caught.value) == "no number goes on with '$' at index 1"
+    assert (caught.value.reason, caught.value.index) == ("CHARACTER", 1)
     # In a part of a larger text, whose index counts from the start of the text.
     with pytest.raises(NumberSyntaxError) as ranged:
         getattr(PARSER, read)(_Odd("[1$]"), 1, 3)
-    assert str(ranged.value) == "no number goes on with '$' at index 2"
+    assert (ranged.value.reason, ranged.value.index) == ("CHARACTER", 2)
     with pytest.raises(NumberSyntaxError) as scanned:
         WIDE.scan(_Odd("1$"), 1)
-    assert str(scanned.value) == "no number goes on with '$' at index 1"
+    assert (scanned.value.reason, scanned.value.index) == ("CHARACTER", 1)
+
+
+# Every way to refuse, with a text made of what no message of the library says: the letters QZX, and
+# the digits 7654321 of a value, which a bound and a range refuse, and a character of each width.
+_REFUSED: list[tuple[str, dict[str, Any], str]] = [
+    ("parse", {}, "76QZX\u00e9\u20ac\U0001f600"),
+    ("parse", {}, "7654321QZX"),
+    ("parse", {}, "7654321e"),
+    ("parse", {}, "QZX"),
+    ("parse", {}, "\ud800QZX"),
+    ("parse", {"max_length": 5}, "7654321QZX\u00e9"),
+    ("parse", {"min_length": 20}, "7654321QZX"),
+    ("parse_int", {}, "7654321.5"),
+    ("parse_int", {}, "7654321e3"),
+    ("parse_int", {"allow_special_values": True}, ".nan"),
+    ("parse_int64", {}, "76543210000000000000000"),
+    ("parse_int", {}, "1e5000"),
+    ("parse_decimal", {}, "7654321e5000"),
+    ("parse_decimal", {"allow_special_values": True}, "-.inf"),
+    ("parse_float", {}, "7654321QZX"),
+    ("parse_float32", {}, "7654321e999"),
+    ("parse_rational", {}, "7654321/QZX"),
+    ("parse_complex", {}, "7654321+QZX"),
+    ("scan", {}, "QZX"),
+]
+_BOUNDED: list[dict[str, Any]] = [
+    {"min": 7654322},
+    {"exclusive_min": 7654321},
+    {"max": 7654320},
+    {"exclusive_max": 7654321},
+    {"multiple_of": 7654322},
+]
+
+
+def _refusals() -> list[tuple[str, NumberError]]:
+    found: list[tuple[str, NumberError]] = []
+    for name, options, text in _REFUSED:
+        read: Any
+        if name in {"parse", "scan", "parse_rational", "parse_complex"}:
+            read = getattr(NumberGrammar(**options), name)
+        else:
+            read = getattr(NumberParser(NumberGrammar(**options), refuse_overflow=True), name)
+        with pytest.raises(NumberError) as caught:
+            read(text)
+        found.append((text, caught.value))
+    for bounds in _BOUNDED:
+        with pytest.raises(NumberError) as caught:
+            NumberParser(**bounds).parse_int("7654321")
+        found.append(("7654321", caught.value))
+    return found
+
+
+def test_a_refusal_holds_nothing_of_the_text() -> None:
+    refusals = _refusals()
+    assert len(refusals) == len(_REFUSED) + len(_BOUNDED)
+    for text, error in refusals:
+        held = [str(error), repr(error), repr(error.args), repr(vars(error))]
+        held += getattr(error, "__notes__", [])
+        for part in held:
+            for piece in ("QZX", "7654321", "\u00e9", "\u20ac", "\U0001f600", "\ud800"):
+                assert piece not in part, (text, part)
+        assert error.__cause__ is None, text
+        assert error.__context__ is None, text

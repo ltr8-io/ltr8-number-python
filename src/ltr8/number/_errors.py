@@ -27,11 +27,10 @@ class NumberSyntaxError(NumberError):
     """
     Raised when a text is not a number of the grammar, or is one that the type read to cannot hold.
 
-    ``str(error)`` is for reading and may be logged whatever the text. It shows at most one
-    character of it, with a control character or one beyond ASCII as an escape. No attribute holds
-    the text. The traceback of an error that was caught does, with the document a number was read
-    from, as that of any exception holds what its frames did: ``error.with_traceback(None)`` lets
-    go of it.
+    ``str(error)`` is for reading and may be logged whatever the text. It states the reason and the
+    index, and shows no character of the text. No attribute holds the text. The traceback of an
+    error that was caught does, with the document a number was read from, as that of any exception
+    holds what its frames did: ``error.with_traceback(None)`` lets go of it.
 
     Attributes:
         reason: Why the text was refused.
@@ -66,7 +65,8 @@ class NumberConstraintError(NumberError):
     step of the parser. The text is not malformed, so this is no ``NumberSyntaxError`` and has no
     index. One refused for its length may be no number at all, since the length is judged first.
 
-    ``str(error)`` is for reading, and shows nothing of the text.
+    ``str(error)`` is for reading, and shows nothing of the text: it states the option and, for a
+    length, the limit.
 
     Attributes:
         constraint: The option broken, by its name in upper case, such as ``'MAX_LENGTH'`` or
