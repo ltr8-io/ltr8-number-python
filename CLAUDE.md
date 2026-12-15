@@ -10,7 +10,7 @@ A Python library, `ltr8.number`. It depends on nothing. Every module but `__init
 | `_parser.py` | `NumberParser`: its options, and the reads to a value |
 | `_bounds.py` | The bounds and the step |
 | `_exact.py` | Arithmetic on an exact value, in integers alone, and its rounding to a float |
-| `_errors.py`, `_format.py`, `_utf8_length.py` | The refusals, a float's text, and a length in UTF-8 against a limit |
+| `_errors.py`, `_format.py` | The refusals, and a float's text |
 
 **The port judges a text by its own grammar, and by no parser of Python's.** `int`, `float` and
 `Decimal` each admit what the grammar does not: space around a number, the digits of every script,
@@ -111,7 +111,9 @@ classifier `Private :: Do Not Upload` has PyPI refuse the package.
 
 ## Conventions
 
-- Python 3.11, and no runtime dependency. The dev tools are the `dev` dependency group, each pinned
+- Python 3.11, and no runtime dependency, ltr8-unicode-units among them: a `str`'s length is its
+  count of code points, and a refusal quotes nothing, so the library would call nothing of it. The
+  dev tools are the `dev` dependency group, each pinned
   exactly.
 - `ltr8` is a namespace package, with no `src/ltr8/__init__.py`.
 - **A comment says why, never what.** Present tense, current contract. The public surface is the one
@@ -127,11 +129,15 @@ classifier `Private :: Do Not Upload` has PyPI refuse the package.
 
 Each is easy to break silently; the test that holds it is named.
 
-- **Every case of the suite is asked, and passes**: 7,851 at the pin, of which 725 are skipped, the
+- **Every case of the suite is asked, and passes**: 7,905 at the pin, of which 779 are skipped, the
   cases of the capability `octets`, and 7,126 run, with the count of each format asserted
   (`test_conformance_suite.py`). Each is asked of the read that raises, of the one
   that answers None, and of a range of a larger text. A bound is given as a `Decimal`, and again as
   an `int` where it is one. A case is never changed to fit the port.
+- **A length is a count of code points** (`test_length.py`): at the limit, one under and one over,
+  for a character of each width and a lone surrogate, and a range of a larger text.
+- **A refusal holds nothing of the text** (`test_refusals.py::test_a_refusal_holds_nothing_of_the_text`):
+  not its message, args, notes, cause or context, for every way to refuse.
 - **The suite's reader passes over nothing it does not know** (`test_suite_reader.py`).
   `suite_reader.py` knows nothing of numbers, so that another port can take it.
 - **What surrounds a read changes no answer**: not a `decimal` context of one digit that traps every

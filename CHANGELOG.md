@@ -4,6 +4,17 @@ What each version of `ltr8-number` changed. The versions are the project's, the 
 
 ## Unreleased
 
+- Changed: a text's length counts code points, as every port's does, where it counted the bytes of
+  its UTF-8. `max_length` and `min_length` keep their figures, 128 by default and 1,024 at most, and
+  their messages say "code points". A text of 100 two-byte characters, over the limit before, is
+  within it now. A lone surrogate is one code point, and a high and a low one after it are two
+  ([#41](https://github.com/ltr8-io/ltr8-number/issues/41)).
+- Changed: a refusal holds nothing of the text. A `NumberSyntaxError` for `CHARACTER` no longer
+  names the character: its message is `no number goes on at index 2`, where it was
+  `no number goes on with 'x' at index 2`. No attribute, cause or context ever held the text
+  ([#45](https://github.com/ltr8-io/ltr8-number/issues/45)).
+- Changed: the suite is read at the hub's commit that counts lengths in code points.
+
 - Added: the library. `NumberGrammar` reads a number's text in full to its form, under RFC 8259's
   grammar or a wider one, and a rational and a complex number beside it. `NumberParser` reads one to
   an `int`, a `float` or a `decimal.Decimal`, and judges its exact value by bounds

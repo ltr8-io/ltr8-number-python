@@ -10,7 +10,7 @@ A refusal is a ``NumberError``, which is a ``ValueError``: a ``NumberSyntaxError
 an index, or a ``NumberConstraintError`` that names the option broken. Beside each read is one whose
 name begins ``try_``, which answers None in place of a refusal.
 
-**A text is bounded before it is read.** One longer than 128 bytes of UTF-8 is refused, or than the
+**A text is bounded before it is read.** One longer than 128 code points is refused, or than the
 ``max_length`` a grammar is given, 1,024 at most. An ``int`` or a ``Decimal`` whose exponent gives
 it more digits than that, written out, is refused before it is built.
 

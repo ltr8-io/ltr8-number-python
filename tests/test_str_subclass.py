@@ -5,7 +5,6 @@ from typing import Any
 import pytest
 
 from ltr8.number import NumberConstraintError, NumberGrammar, NumberSyntaxError
-from ltr8.number._utf8_length import is_shorter_than
 
 
 def _overridden() -> type[str]:
@@ -74,9 +73,9 @@ def test_every_read_answers_for_a_subclass_as_for_a_str(grammar: NumberGrammar, 
         assert _verdict(read, placed, *where) == _verdict(read, larger, *where), name
 
 
-def test_a_hundred_two_byte_characters_are_refused_for_their_length() -> None:
+def test_a_hundred_and_twenty_nine_characters_are_refused_for_their_length() -> None:
     with pytest.raises(NumberConstraintError) as caught:
-        NumberGrammar().parse(Odd("é" * 100))
+        NumberGrammar().parse(Odd("é" * 129))
     assert caught.value.constraint == "MAX_LENGTH"
     with pytest.raises(NumberConstraintError) as shorter:
         NumberGrammar(min_length=5).parse(Odd("é"))
@@ -89,12 +88,13 @@ def test_a_subclass_that_says_its_length_is_nothing_is_read_whole() -> None:
     assert NumberGrammar().try_parse(Odd("1.5")) is not None
 
 
-def test_a_text_of_two_byte_characters_is_as_long_as_its_bytes_against_a_minimum() -> None:
-    # Three characters are six bytes, which is not fewer than five: the text is refused for its
-    # first character, and not for its length, as a ``str`` and as a subclass.
+def test_a_text_of_two_octet_characters_is_as_long_as_its_code_points_against_a_minimum() -> None:
+    # Three characters are three code points, which is not fewer than three: the text is refused for
+    # its first character, and not for its length, as a ``str`` and as a subclass.
     for text in ("\u00e9\u00e9\u00e9", Odd("\u00e9\u00e9\u00e9")):
-        assert not is_shorter_than(text, 0, 3, 5)
-        assert is_shorter_than(text, 0, 3, 7)
         with pytest.raises(NumberSyntaxError) as caught:
-            NumberGrammar(min_length=5).parse(text)
+            NumberGrammar(min_length=3).parse(text)
         assert caught.value.reason == "CHARACTER"
+        with pytest.raises(NumberConstraintError) as shorter:
+            NumberGrammar(min_length=4).parse(text)
+        assert shorter.value.constraint == "MIN_LENGTH"

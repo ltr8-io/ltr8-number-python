@@ -58,22 +58,22 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # The cases of each format at the commit pinned, so that a moved pin shows what it brings.
 COUNTS = {
-    "binary32": 743,
-    "binary64": 860,
+    "binary32": 749,
+    "binary64": 866,
     "binary64-text": 3,
-    "complex": 389,
-    "decimal": 797,
-    "hex-float": 701,
+    "complex": 395,
+    "decimal": 803,
+    "hex-float": 707,
     "hex-float32": 679,
-    "int64": 728,
-    "integer": 760,
-    "number": 1_665,
-    "rational": 234,
+    "int64": 734,
+    "integer": 766,
+    "number": 1_671,
+    "rational": 240,
     "scan": 292,
 }
-TOTAL = 7_851
+TOTAL = 7_905
 # What the hub's README lists under The capabilities, by the number of cases that mark each.
-CAPABILITIES = {"octets": 725, "lone_surrogates": 7}
+CAPABILITIES = {"octets": 779, "lone_surrogates": 7}
 # The port reads a ``str``, and a ``bytes`` is a ``TypeError``, so it lacks the one capability.
 # ``docs/differences.md`` of the hub states it.
 DECLARED = frozenset({"octets"})
