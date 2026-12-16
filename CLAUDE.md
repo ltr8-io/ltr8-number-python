@@ -191,7 +191,7 @@ Each is easy to break silently; the test that holds it is named.
 - **A form answers as the parser of its grammar does.** `exact_decimal` is the one way to a
   `Decimal`, for a read, a form and each part of a complex number. It holds a value that is not
   zero to decimal128's exponents, -6,176 to 6,144, for the power of ten of its leading digit, as the
-  constraint `EXPONENT`, before it is built, and judges nothing of the digits written out
+  limit `EXPONENT`, before it is built, and judges nothing of the digits written out
   (`test_values.py`). So a form is made by a grammar alone, and a type checker refuses the call too.
   `parse_int` alone keeps `max_length` on the digits written out.
 - **A `Decimal` that is zero has no sign, no exponent above 0 and none below -6,176**

@@ -35,6 +35,7 @@ from ltr8.number import (
     NumberConstraintError,
     NumberForm,
     NumberGrammar,
+    NumberLimitError,
     NumberParser,
     NumberSyntaxError,
     RationalForm,
@@ -163,6 +164,8 @@ def _formed(value: Shape) -> Format:
 def _typed(
     value: Shape, *reasons: str, switch: str | None = None, rules: tuple[str, ...] = ()
 ) -> Format:
+    # An option that refuses is a constraint of its own name, as ``refuse_overflow`` is.
+    constraints = frozenset({"refuse_overflow"}) if switch == "refuse_overflow" else frozenset()
     options = {**_GRAMMAR, **dict.fromkeys(BOUNDS, _BOUND)}
     if switch is not None:
         options[switch] = _is_bool
@@ -170,7 +173,7 @@ def _typed(
         value,
         options,
         {**_MALFORMED, **dict.fromkeys(reasons, True)},
-        _LENGTHS | set(BOUNDS) | set(rules),
+        _LENGTHS | set(BOUNDS) | set(rules) | constraints,
         # A rule is no option, and holds whatever a case sets.
         defaults=frozenset({"max_length", *rules}),
     )
@@ -188,10 +191,10 @@ FORMATS = {
     ),
     "integer": _typed(_INTEGER, "DECIMAL", "SPECIAL_VALUE", switch="allow_integral_decimals"),
     "decimal": _typed(_is_object("unscaled", "exponent"), "SPECIAL_VALUE", rules=("exponent",)),
-    "binary64": _typed(_BITS64, "RANGE", switch="refuse_overflow"),
-    "binary32": _typed(_BITS32, "RANGE", switch="refuse_overflow"),
-    "hex-float": _typed(_BITS64, "RANGE", switch="refuse_overflow"),
-    "hex-float32": _typed(_BITS32, "RANGE", switch="refuse_overflow"),
+    "binary64": _typed(_BITS64, switch="refuse_overflow"),
+    "binary32": _typed(_BITS32, switch="refuse_overflow"),
+    "hex-float": _typed(_BITS64, switch="refuse_overflow"),
+    "hex-float32": _typed(_BITS32, switch="refuse_overflow"),
     "binary64-text": Format(_BITS64, reads=False, writes=True),
 }
 
@@ -397,13 +400,41 @@ def _or_none(stated: Callable[[Any], Any], answer: Any) -> Any:
     return None if answer is None else stated(answer)
 
 
+@cache
+def _limits() -> frozenset[str]:
+    """
+    The refusals that the hub's README lists under ``## The limits``, by the port's names, which are
+    in upper case: the first cell of each row of its table, between backquotes. A case refused for
+    one passes only if the refusal is a ``NumberLimitError`` of that limit, with the case's index
+    where it has one; any other, if it is of the kind its case states.
+    """
+    other = os.environ.get("LTR8_HUB_NUMBER")
+    cases = (
+        Path(other) / "conformance" / "cases" if other is not None else ROOT / ".suite" / "cases"
+    )
+    lines = (cases / "README.md").read_text(encoding="utf-8").splitlines()
+    start = lines.index("## The limits")
+    names: set[str] = set()
+    for line in lines[start + 1 :]:
+        if line.startswith("## "):
+            break
+        found = re.match(r"\| `([A-Za-z_]+)` \| ", line)
+        if found:
+            names.add(found.group(1).upper())
+    assert names, "the README lists no limit"
+    return frozenset(names)
+
+
 def _expected(case: Case, start: int) -> tuple[object, ...]:
     match case.outcome:
         case Refused(reason, index):
             assert index is not None
-            return ("refused", reason, index + start)
+            kind = "limit" if reason in _limits() else "refused"
+            return (kind, reason, index + start)
         case Broken(constraint):
             # The suite names the option as the port takes it, and the port names it as a reason is.
+            if constraint.upper() in _limits():
+                return ("limit", constraint.upper(), None)
             return ("broken", constraint.upper())
         case Accepted(value):
             if case.format == "scan":
@@ -419,6 +450,8 @@ def _answer(
         return ("read", stated(read(text, pos, endpos)))
     except NumberSyntaxError as error:
         return ("refused", error.reason, error.index)
+    except NumberLimitError as error:
+        return ("limit", error.limit, error.index)
     except NumberConstraintError as error:
         return ("broken", error.constraint)
     except Exception as error:  # whatever else is raised fails the case, and not the run

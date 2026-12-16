@@ -11,7 +11,7 @@ import ltr8.number as library
 from ltr8.number import NumberGrammar, NumberParser
 
 # These are types of types, and have no name of their own to be shown or pickled by.
-ALIASES = {"Constraint", "NumberForm", "Radix", "Reason", "Sign"}
+ALIASES = {"Constraint", "Limit", "NumberForm", "Radix", "Reason", "Sign"}
 
 FORMS = {
     "BasedIntegerForm": ["digits", "radix", "sign", "to_decimal", "to_float", "value"],
@@ -43,8 +43,10 @@ def test_publishes_these_names() -> None:
             *FORMS,
             "Complex",
             "Constraint",
+            "Limit",
             "NumberConstraintError",
-            "NumberError",
+            "NumberLimitError",
+            "NumberParserError",
             "NumberForm",
             "NumberGrammar",
             "NumberParser",
@@ -127,16 +129,21 @@ def test_every_type_hint_resolves() -> None:
     assert get_type_hints(library.Complex) == {"real": Decimal, "imag": Decimal}
     assert get_type_hints(library.NumberSyntaxError)["reason"] == library.Reason
     assert get_type_hints(library.NumberConstraintError)["constraint"] == library.Constraint
+    assert get_type_hints(library.NumberConstraintError)["bound"] == int | None
+    assert get_type_hints(library.NumberLimitError)["limit"] == library.Limit
+    assert get_type_hints(library.NumberLimitError)["bound"] is int
+    assert get_type_hints(library.NumberLimitError)["index"] == int | None
     assert get_type_hints(library.IntegerForm)["sign"] == library.Sign | None
     assert get_type_hints(library.BasedIntegerForm)["radix"] == library.Radix
 
 
 def test_names_the_values_a_caller_may_meet() -> None:
-    assert get_args(library.Reason) == ("CHARACTER", "END", "DECIMAL", "SPECIAL_VALUE", "RANGE")
+    assert get_args(library.Reason) == ("CHARACTER", "END", "DECIMAL", "SPECIAL_VALUE")
+    assert get_args(library.Limit) == ("EXPONENT", "RANGE")
     assert get_args(library.Constraint) == (
         "MIN_LENGTH",
         "MAX_LENGTH",
-        "EXPONENT",
+        "REFUSE_OVERFLOW",
         "MIN",
         "EXCLUSIVE_MIN",
         "MAX",

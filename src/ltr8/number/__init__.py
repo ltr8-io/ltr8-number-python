@@ -6,15 +6,17 @@ its exact value.
 JSON's. It reads a text to a form, which holds each part as written. ``NumberParser`` reads one to
 an ``int``, a ``float`` or a ``decimal.Decimal``, and judges its exact value by bounds.
 
-A refusal is a ``NumberError``, which is a ``ValueError``: a ``NumberSyntaxError`` with a reason and
-an index, or a ``NumberConstraintError`` that names the option broken. Beside each read is one whose
-name begins ``try_``, which answers None in place of a refusal.
+A refusal is a ``NumberParserError``, which is a ``ValueError``: a ``NumberSyntaxError`` with a
+reason and an index, a ``NumberConstraintError`` that names the option broken, or a
+``NumberLimitError`` for a value past a limit that no option moves, with the limit, its ``bound``
+and an index. Beside each read is one whose name begins ``try_``, which answers None in place of a
+refusal.
 
 **A text is bounded before it is read.** One longer than 128 code points is refused, or than the
 ``max_length`` a grammar is given, 1,024 at most. An ``int`` whose exponent gives it more digits
 than that, written out, is refused before it is built. A ``Decimal`` is bounded by its exponent
 instead: the power of ten of its leading digit is from -6,176 to 6,144, decimal128's, or it is
-refused as the constraint ``EXPONENT``.
+refused as the limit ``EXPONENT``.
 
 **What surrounds a read does not change its answer**: not the precision or the traps of the
 ``decimal`` context, nor ``sys.set_int_max_str_digits``.
@@ -22,7 +24,15 @@ refused as the constraint ``EXPONENT``.
 
 from __future__ import annotations
 
-from ._errors import Constraint, NumberConstraintError, NumberError, NumberSyntaxError, Reason
+from ._errors import (
+    Constraint,
+    Limit,
+    NumberConstraintError,
+    NumberLimitError,
+    NumberParserError,
+    NumberSyntaxError,
+    Reason,
+)
 from ._format import format_float
 from ._forms import (
     BasedIntegerForm,
@@ -46,11 +56,13 @@ __all__ = [
     "Constraint",
     "FloatForm",
     "IntegerForm",
+    "Limit",
     "NumberConstraintError",
-    "NumberError",
     "NumberForm",
     "NumberGrammar",
+    "NumberLimitError",
     "NumberParser",
+    "NumberParserError",
     "NumberSyntaxError",
     "Radix",
     "RationalForm",
@@ -70,7 +82,8 @@ for _public in (
     FloatForm,
     IntegerForm,
     NumberConstraintError,
-    NumberError,
+    NumberLimitError,
+    NumberParserError,
     NumberGrammar,
     NumberParser,
     NumberSyntaxError,

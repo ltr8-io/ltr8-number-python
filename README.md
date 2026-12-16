@@ -43,7 +43,7 @@ NumberParser(grammar).parse_int("0xff")  # 255
 A text that is refused raises a `ValueError` that says why and where:
 
 ```python
-from ltr8.number import NumberConstraintError, NumberSyntaxError
+from ltr8.number import NumberConstraintError, NumberLimitError, NumberSyntaxError
 
 try:
     parser.parse_float("1.x")
@@ -56,6 +56,13 @@ try:
     parser.parse_float("-1")
 except NumberConstraintError as error:
     error.constraint  # 'MIN'
+
+try:
+    parser.parse_int64("9223372036854775808")
+except NumberLimitError as error:
+    error.limit  # 'RANGE'
+    error.bound  # 9223372036854775807
+    error.index  # 0
 ```
 
 Beside each read is one whose name begins `try_`, for a caller who wants no exception:
@@ -99,8 +106,8 @@ The rest:
 | The form of a rational, of a complex       | `RationalForm`, `ComplexForm`                                     |
 | The value that a form is                   | `value`, `to_decimal()`, `to_float()`, `to_fraction()`, `to_complex()` |
 | An exact complex number                    | `Complex`, of two `Decimal`s                                      |
-| A refusal                                  | `NumberSyntaxError`: `reason`, `index`; `NumberConstraintError`: `constraint`; each a `NumberError` |
-| The types of those names, to annotate with | `Reason`, `Constraint`; and of a form's parts, `Sign`, `Radix`    |
+| A refusal                                  | `NumberSyntaxError`: `reason`, `index`; `NumberConstraintError`: `constraint`, `bound`; `NumberLimitError`: `limit`, `bound`, `index`; each a `NumberParserError` |
+| The types of those names, to annotate with | `Reason`, `Constraint`, `Limit`; and of a form's parts, `Sign`, `Radix`    |
 | Write a `float` as text that reads back    | `format_float(value)`                                             |
 
 Every option is passed by keyword. A grammar and a parser are immutable, hashable and equal to
@@ -161,17 +168,18 @@ NumberParser(long).parse_int("9" * 1_000) == 10**1_000 - 1  # True
 
 - **A `Decimal` is held to its exponent instead**, IEEE 754 decimal128's: the power of ten of its
   leading digit lies from -6,176 to 6,144, subnormals included. A value past either end is refused
-  as the constraint `EXPONENT`, which is a rule of the format and no option, and which `max_length`
-  does not move. It is judged from the text's digits and exponent, before the `Decimal` is made,
-  after the length and before the bounds and the step, so `1e1000000000` costs no more than
-  `1e6145`. `1e200`, `1e1024` and `1e-6176` are read at the default length. A zero is read whatever
-  its exponent, with its places clamped to 0 to 6,176: `0e-9999` is `Decimal('0E-6176')`.
+  as the limit `EXPONENT`, a `NumberLimitError` whose `bound` is the end it passed and whose `index`
+  is `None`, which no option moves. It is judged from the text's digits and exponent, before the
+  `Decimal` is made, after the length and before the bounds and the step, so `1e1000000000` costs no
+  more than `1e6145`. `1e200`, `1e1024` and `1e-6176` are read at the default length. A zero is read
+  whatever its exponent, with its places clamped to 0 to 6,176: `0e-9999` is `Decimal('0E-6176')`.
 
   ```python
   try:
       NumberParser().parse_decimal("1e6145")
-  except NumberConstraintError as error:
-      error.constraint  # 'EXPONENT'
+  except NumberLimitError as error:
+      error.limit  # 'EXPONENT'
+      error.bound  # 6144
       str(error)  # 'the exponent of the value is outside the range of decimal128, -6176 to 6144'
   ```
 
@@ -211,7 +219,7 @@ price.try_parse_decimal("19.905")  # None
   ```
 
 - **A `float` past the greatest is an infinity**, as IEEE 754 rounds it. `refuse_overflow` refuses
-  it instead:
+  it instead, as the constraint `REFUSE_OVERFLOW`, which has no index and no bound:
 
   ```python
   NumberParser().parse_float("1e999")  # inf
@@ -293,10 +301,13 @@ Only a grammar makes a form.
   json.loads('{"a": 1.10}', parse_float=exact.parse_decimal)  # {'a': Decimal('1.10')}
   ```
 
-- **The reasons are five**: `CHARACTER`, `END`, `DECIMAL`, `SPECIAL_VALUE` and `RANGE`. A
-  constraint is the name of its option in upper case, such as `EXCLUSIVE_MIN`. The reason, the index
-  and the constraint are the same in every port, and a message is this port's own. A minor version
-  may add a reason or a constraint; a caller that matches every one keeps a default arm.
+- **The reasons are four**: `CHARACTER`, `END`, `DECIMAL` and `SPECIAL_VALUE`. A constraint is the
+  name of its option in upper case, such as `EXCLUSIVE_MIN`, or `REFUSE_OVERFLOW`; its `bound` is
+  the figure of `MIN_LENGTH` or `MAX_LENGTH`, and `None` for every other. A limit is `EXPONENT` or
+  `RANGE`, an `int64`'s range, with the end it passed as `bound`. The reason, the index, the
+  constraint and the limit are the same in every port, and a message is this port's own. A minor
+  version may add a reason, a constraint or a limit; a caller that matches every one keeps a
+  default arm.
 - **A refusal can be logged whatever the text.** Its message states the reason, the index and,
   for a length, the limit, and shows no character of the text. No attribute holds the text. The
   traceback of an error that was caught does hold it, as any exception's does. A caller who keeps
