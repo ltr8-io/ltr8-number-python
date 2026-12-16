@@ -62,7 +62,7 @@ COUNTS = {
     "binary64": 866,
     "binary64-text": 3,
     "complex": 395,
-    "decimal": 880,
+    "decimal": 890,
     "hex-float": 707,
     "hex-float32": 679,
     "int64": 734,
@@ -71,7 +71,7 @@ COUNTS = {
     "rational": 240,
     "scan": 292,
 }
-TOTAL = 7_992
+TOTAL = 8_002
 # What the hub's README lists under The capabilities, by the number of cases that mark each.
 CAPABILITIES = {"octets": 779, "lone_surrogates": 7}
 # The port reads a ``str``, and a ``bytes`` is a ``TypeError``, so it lacks the one capability.
@@ -486,7 +486,7 @@ def test_asks_every_case_there_is() -> None:
     skipped = [case for case in cases if not _is_run(case)]
     assert len(skipped) == CAPABILITIES["octets"]
     assert all(case.octets is not None for case in skipped)
-    assert len(cases) - len(skipped) == 7_213
+    assert len(cases) - len(skipped) == 7_223
 
 
 def test_finds_a_wrong_answer() -> None:

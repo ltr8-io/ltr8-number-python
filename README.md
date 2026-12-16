@@ -328,7 +328,7 @@ machine, and only indicative:
 
 The library passes every case of the project's conformance suite that it asks, kept at the hub, at
 the commit its file `SUITE_PIN` names. It skips the 779 cases of the capability `octets`, which a
-port that reads no octets lacks, and runs the other 7,213. A `bytes` is a `TypeError` here.
+port that reads no octets lacks, and runs the other 7,223. A `bytes` is a `TypeError` here.
 
 ## Building
 
