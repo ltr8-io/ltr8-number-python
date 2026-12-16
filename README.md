@@ -169,10 +169,10 @@ NumberParser(long).parse_int("9" * 1_000) == 10**1_000 - 1  # True
 - **A `Decimal` is held to its exponent instead**, IEEE 754 decimal128's: the power of ten of its
   leading digit lies from -6,176 to 6,144, subnormals included. A value past either end is refused
   as the limit `EXPONENT`, a `NumberLimitError` whose `bound` is the end it passed and whose `index`
-  is `None`, which no option moves. It is judged from the text's digits and exponent, before the `Decimal` is made,
-  after the length and before the bounds and the step, so `1e1000000000` costs no more than
-  `1e6145`. `1e200`, `1e1024` and `1e-6176` are read at the default length. A zero is read whatever
-  its exponent, with its places clamped to 0 to 6,176: `0e-9999` is `Decimal('0E-6176')`.
+  is `None`, which no option moves. It is judged from the text's digits and exponent, before the
+  `Decimal` is made, after the length and before the bounds and the step, so `1e1000000000` costs no
+  more than `1e6145`. `1e200`, `1e1024` and `1e-6176` are read at the default length. A zero is read
+  whatever its exponent, with its places clamped to 0 to 6,176: `0e-9999` is `Decimal('0E-6176')`.
 
   ```python
   try:
