@@ -15,13 +15,12 @@ ALIASES = {"Constraint", "NumberForm", "Radix", "Reason", "Sign"}
 
 FORMS = {
     "BasedIntegerForm": ["digits", "radix", "sign", "to_decimal", "to_float", "value"],
-    "ComplexForm": ["imag", "imag_sign", "max_length", "real", "real_sign", "to_complex"],
+    "ComplexForm": ["imag", "imag_sign", "real", "real_sign", "to_complex"],
     "FloatForm": [
         "exponent",
         "exponent_sign",
         "fraction",
         "integer",
-        "max_length",
         "scale",
         "sign",
         "to_decimal",
@@ -137,6 +136,7 @@ def test_names_the_values_a_caller_may_meet() -> None:
     assert get_args(library.Constraint) == (
         "MIN_LENGTH",
         "MAX_LENGTH",
+        "EXPONENT",
         "MIN",
         "EXCLUSIVE_MIN",
         "MAX",

@@ -256,7 +256,7 @@ _REFUSED: list[tuple[str, dict[str, Any], str]] = [
     ("parse_int", {"allow_special_values": True}, ".nan"),
     ("parse_int64", {}, "76543210000000000000000"),
     ("parse_int", {}, "1e5000"),
-    ("parse_decimal", {}, "7654321e5000"),
+    ("parse_decimal", {}, "7654321e6140"),
     ("parse_decimal", {"allow_special_values": True}, "-.inf"),
     ("parse_float", {}, "7654321QZX"),
     ("parse_float32", {}, "7654321e999"),

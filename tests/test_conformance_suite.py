@@ -62,16 +62,16 @@ COUNTS = {
     "binary64": 866,
     "binary64-text": 3,
     "complex": 395,
-    "decimal": 803,
+    "decimal": 880,
     "hex-float": 707,
     "hex-float32": 679,
     "int64": 734,
-    "integer": 766,
+    "integer": 776,
     "number": 1_671,
     "rational": 240,
     "scan": 292,
 }
-TOTAL = 7_905
+TOTAL = 7_992
 # What the hub's README lists under The capabilities, by the number of cases that mark each.
 CAPABILITIES = {"octets": 779, "lone_surrogates": 7}
 # The port reads a ``str``, and a ``bytes`` is a ``TypeError``, so it lacks the one capability.
@@ -160,7 +160,9 @@ def _formed(value: Shape) -> Format:
     return Format(value, _GRAMMAR, _MALFORMED, _LENGTHS, defaults=frozenset({"max_length"}))
 
 
-def _typed(value: Shape, *reasons: str, switch: str | None = None) -> Format:
+def _typed(
+    value: Shape, *reasons: str, switch: str | None = None, rules: tuple[str, ...] = ()
+) -> Format:
     options = {**_GRAMMAR, **dict.fromkeys(BOUNDS, _BOUND)}
     if switch is not None:
         options[switch] = _is_bool
@@ -168,8 +170,9 @@ def _typed(value: Shape, *reasons: str, switch: str | None = None) -> Format:
         value,
         options,
         {**_MALFORMED, **dict.fromkeys(reasons, True)},
-        _LENGTHS | set(BOUNDS),
-        defaults=frozenset({"max_length"}),
+        _LENGTHS | set(BOUNDS) | set(rules),
+        # A rule is no option, and holds whatever a case sets.
+        defaults=frozenset({"max_length", *rules}),
     )
 
 
@@ -184,7 +187,7 @@ FORMATS = {
         _INTEGER, "DECIMAL", "SPECIAL_VALUE", "RANGE", switch="allow_integral_decimals"
     ),
     "integer": _typed(_INTEGER, "DECIMAL", "SPECIAL_VALUE", switch="allow_integral_decimals"),
-    "decimal": _typed(_is_object("unscaled", "exponent"), "SPECIAL_VALUE"),
+    "decimal": _typed(_is_object("unscaled", "exponent"), "SPECIAL_VALUE", rules=("exponent",)),
     "binary64": _typed(_BITS64, "RANGE", switch="refuse_overflow"),
     "binary32": _typed(_BITS32, "RANGE", switch="refuse_overflow"),
     "hex-float": _typed(_BITS64, "RANGE", switch="refuse_overflow"),
@@ -483,7 +486,7 @@ def test_asks_every_case_there_is() -> None:
     skipped = [case for case in cases if not _is_run(case)]
     assert len(skipped) == CAPABILITIES["octets"]
     assert all(case.octets is not None for case in skipped)
-    assert len(cases) - len(skipped) == 7_126
+    assert len(cases) - len(skipped) == 7_213
 
 
 def test_finds_a_wrong_answer() -> None:

@@ -227,8 +227,7 @@ def test_pickles_and_copies(protocol: int) -> None:
         ):
             assert restored == value
             assert repr(restored) == repr(value)
-    # A form that is pickled keeps the length that its grammar admits.
-    form: Any = pickle.loads(pickle.dumps(grammar.parse("1e3"), protocol))
+    form: Any = pickle.loads(pickle.dumps(NumberGrammar(max_length=8).parse("1e6145"), protocol))
     with pytest.raises(NumberConstraintError):
         form.to_decimal()
 

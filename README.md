@@ -148,16 +148,31 @@ NumberParser(long).parse_int("9" * 1_000) == 10**1_000 - 1  # True
       str(error)  # 'the text is longer than the maximum length of 128 code points'
   ```
 
-- **An `int` and a `Decimal` are held to it twice**: in their text, and in the digits they have when
-  written out with no exponent. So `1e400` is refused though it is short, and the message says
-  which:
+- **An `int` is held to it twice**: in its text, and in the digits it has when written out with no
+  exponent. So `1e400` is refused though it is short, and the message says which:
 
   ```python
   try:
-      NumberParser().parse_decimal("1e400")
+      NumberParser(allow_integral_decimals=True).parse_int("1e400")
   except NumberConstraintError as error:
       error.constraint  # 'MAX_LENGTH'
       str(error)  # 'the value has more than 128 digits when it is written out with no exponent'
+  ```
+
+- **A `Decimal` is held to its exponent instead**, IEEE 754 decimal128's: the power of ten of its
+  leading digit lies from -6,176 to 6,144, subnormals included. A value past either end is refused
+  as the constraint `EXPONENT`, which is a rule of the format and no option, and which `max_length`
+  does not move. It is judged from the text's digits and exponent, before the `Decimal` is made,
+  after the length and before the bounds and the step, so `1e1000000000` costs no more than
+  `1e6145`. `1e200`, `1e1024` and `1e-6176` are read at the default length. A zero is read whatever
+  its exponent, with its places clamped to 0 to 6,176: `0e-9999` is `Decimal('0E-6176')`.
+
+  ```python
+  try:
+      NumberParser().parse_decimal("1e6145")
+  except NumberConstraintError as error:
+      error.constraint  # 'EXPONENT'
+      str(error)  # 'the exponent of the value is outside the range of decimal128, -6176 to 6144'
   ```
 
 - **It bounds the text and not the value.** `1e12` is four code points. A caller who wants no
@@ -212,8 +227,8 @@ price.try_parse_decimal("19.905")  # None
 A binary128 and a binary256, `float128` and `float256`, are not supported. That is a decision on
 what the library is for. Both are rare in data interchange, and call for handling of the caller's
 own, and Python has no built-in type for either. In place of them, the form of a number holds its
-text whole, whatever its exponent. Its exact decimal does not cover the range: it has at most 1,024
-digits written out, where a binary128 goes to about 1.19e4932.
+text whole, whatever its exponent. Its exact decimal covers a binary128's range, which goes to about
+1.19e4932, and not a binary256's: its exponent is held to decimal128's.
 
 ## The form
 
@@ -250,14 +265,7 @@ grammar.parse_complex("3-4.50i").to_complex()  # Complex(real=Decimal('3'), imag
 ```
 
 **Two forms are equal where each part is written alike**, and `1.5` and `1.50` are two forms. A
-`FloatForm` and a `ComplexForm` also hold the `max_length` of the grammar that read them, since
-their exact value is held to it. It counts with the parts, so that equal forms answer alike:
-
-```python
-short = NumberGrammar().parse("1e500")
-short.max_length  # 128
-short == long.parse("1e500")  # False
-```
+form holds no limit of the grammar that read it: `1e500` is the same form under any `max_length`.
 
 Only a grammar makes a form.
 
@@ -320,7 +328,7 @@ machine, and only indicative:
 
 The library passes every case of the project's conformance suite that it asks, kept at the hub, at
 the commit its file `SUITE_PIN` names. It skips the 779 cases of the capability `octets`, which a
-port that reads no octets lacks, and runs the other 7,126. A `bytes` is a `TypeError` here.
+port that reads no octets lacks, and runs the other 7,213. A `bytes` is a `TypeError` here.
 
 ## Building
 

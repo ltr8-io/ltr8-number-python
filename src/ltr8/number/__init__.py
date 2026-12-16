@@ -11,8 +11,10 @@ an index, or a ``NumberConstraintError`` that names the option broken. Beside ea
 name begins ``try_``, which answers None in place of a refusal.
 
 **A text is bounded before it is read.** One longer than 128 code points is refused, or than the
-``max_length`` a grammar is given, 1,024 at most. An ``int`` or a ``Decimal`` whose exponent gives
-it more digits than that, written out, is refused before it is built.
+``max_length`` a grammar is given, 1,024 at most. An ``int`` whose exponent gives it more digits
+than that, written out, is refused before it is built. A ``Decimal`` is bounded by its exponent
+instead: the power of ten of its leading digit is from -6,176 to 6,144, decimal128's, or it is
+refused as the constraint ``EXPONENT``.
 
 **What surrounds a read does not change its answer**: not the precision or the traps of the
 ``decimal`` context, nor ``sys.set_int_max_str_digits``.
