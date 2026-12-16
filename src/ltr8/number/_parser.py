@@ -148,8 +148,8 @@ class NumberParser:
     def parse_decimal(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> Decimal:
         """
         The exact number as a ``Decimal``, its places as written: ``1.50`` keeps two. No context
-        rounds it. A zero has no sign, and no exponent above 0. One of more digits than the
-        grammar's ``max_length``, when it is written out with no exponent, is refused for that.
+        rounds it. A zero has no sign, no exponent above 0 and none below -6,176. One whose leading
+        digit's power of ten is outside -6,176 to 6,144 is refused as ``EXPONENT``.
         """
         grammar = self._grammar
         match = grammar._read(grammar._number, text, pos, endpos)
@@ -162,7 +162,6 @@ class NumberParser:
                 integer,
                 fraction,
                 exponent_of(exponent_sign, exponent),
-                grammar._max_length,
             )
         else:
             value = int_to_decimal(signed(sign, _based(match)))

@@ -56,6 +56,21 @@ def exponent_of(sign: str | None, digits: str | None) -> int:
     return 0 if digits is None else signed(sign, digits_to_int(unseparated(digits)))
 
 
+# The power of ten of a non-zero decimal's leading digit that a read takes: IEEE 754 decimal128's,
+# its subnormals among them, so that every finite decimal128 is read.
+LEAST_EXPONENT = -6_176
+GREATEST_EXPONENT = 6_144
+_LEAST_EXPONENT_MAGNITUDE = -LEAST_EXPONENT
+
+
+def exponent_refusal() -> NumberConstraintError:
+    return NumberConstraintError(
+        "the exponent of the value is outside the range of decimal128,"
+        f" {LEAST_EXPONENT} to {GREATEST_EXPONENT}",
+        "EXPONENT",
+    )
+
+
 def digits_refusal(max_length: int) -> NumberConstraintError:
     return NumberConstraintError(
         f"the value has more than {max_length} digits when it is written out with no exponent",
@@ -64,24 +79,22 @@ def digits_refusal(max_length: int) -> NumberConstraintError:
 
 
 def exact_decimal(
-    sign: str | None, integer: str | None, fraction: str | None, exponent: int, max_length: int
+    sign: str | None, integer: str | None, fraction: str | None, exponent: int
 ) -> Decimal:
     """
-    The decimal that those parts write: its digits and its places as written. One of more than
-    ``max_length`` digits written out is refused before it is built.
+    The decimal that those parts write: its digits and its places as written. One whose leading
+    digit's power of ten is outside decimal128's is refused before it is built.
     """
     digits = unseparated(f"{integer or ''}{fraction or ''}").lstrip("0")
     places = len(unseparated(fraction or "")) - exponent
     if not digits:
-        # A zero has no power of ten above 0.
-        places = max(places, 0)
-    # Without an exponent, a value written out is never longer than its text.
-    if exponent:
-        count = max(len(digits), places + 1) if places > 0 else len(digits) - places
-        if count > max_length:
-            raise digits_refusal(max_length)
-    # Nor has a zero a sign.
-    return make_decimal(bool(digits) and sign == "-", digits or "0", -places)
+        # A zero has no power of ten above 0, and none below decimal128's, so that none is a
+        # figure the exponent's reader has cut. It has no sign either.
+        return make_decimal(False, "0", -min(max(places, 0), _LEAST_EXPONENT_MAGNITUDE))
+    # The digits are at most the text's, so the sum is of the digits and the exponent alone.
+    if not LEAST_EXPONENT <= len(digits) - 1 - places <= GREATEST_EXPONENT:
+        raise exponent_refusal()
+    return make_decimal(sign == "-", digits, -places)
 
 
 @dataclass(frozen=True, slots=True, init=False, match_args=False)
@@ -154,9 +167,6 @@ class FloatForm(_Form):
     A decimal with a point or an exponent, such as ``-1.50e3``. It holds the number whole, whatever
     its exponent: the value is ``unscaled`` times ten to the power of ``-scale``.
 
-    The limit that its grammar set is part of it, since ``to_decimal`` keeps to it. So one text read
-    under two limits gives two forms that are not equal.
-
     Attributes:
         sign: The sign, where one is written.
         integer: The digits before the point, with their separators. None where the text begins
@@ -164,8 +174,6 @@ class FloatForm(_Form):
         fraction: The digits after the point, where there is one.
         exponent_sign: The exponent's sign, where one is written.
         exponent: The exponent's digits, where there is an exponent.
-        max_length: The ``max_length`` of the grammar that read it, which is the most digits that
-            ``to_decimal`` gives.
     """
 
     sign: Sign | None
@@ -173,7 +181,6 @@ class FloatForm(_Form):
     fraction: str | None
     exponent_sign: Sign | None
     exponent: str | None
-    max_length: int
 
     @property
     def unscaled(self) -> int:
@@ -192,11 +199,11 @@ class FloatForm(_Form):
         The exact value, with its places as written: what ``NumberParser.parse_decimal`` answers.
 
         Raises:
-            NumberConstraintError: where it has more digits, written out with no exponent, than
-                ``max_length``.
+            NumberConstraintError: ``'EXPONENT'``, where the power of ten of its leading digit is
+                outside decimal128's, -6,176 to 6,144.
         """
         exponent = exponent_of(self.exponent_sign, self.exponent)
-        return exact_decimal(self.sign, self.integer, self.fraction, exponent, self.max_length)
+        return exact_decimal(self.sign, self.integer, self.fraction, exponent)
 
     def to_float(self) -> float:
         """The ``float`` nearest the exact value: an infinity past the greatest."""
@@ -277,8 +284,7 @@ class Complex:
 @dataclass(frozen=True, slots=True, init=False, match_args=False)
 class ComplexForm(_Form):
     """
-    A complex number, such as ``3-4.5i`` or ``2j``. The limit that its grammar set is part of it, as
-    of a ``FloatForm``.
+    A complex number, such as ``3-4.5i`` or ``2j``.
 
     Attributes:
         real_sign: The real part's sign, where one is written.
@@ -286,15 +292,12 @@ class ComplexForm(_Form):
             written.
         imag_sign: The imaginary part's sign, where one is written. It always is after a real part.
         imag: The imaginary part, as ``real`` is, without its ``i`` or ``j``.
-        max_length: The ``max_length`` of the grammar that read it, which is the most digits that
-            ``to_complex`` gives either part.
     """
 
     real_sign: Sign | None
     real: str | None
     imag_sign: Sign | None
     imag: str
-    max_length: int
 
     def to_complex(self) -> Complex:
         """
@@ -302,8 +305,8 @@ class ComplexForm(_Form):
         part that is not written.
 
         Raises:
-            NumberConstraintError: where either part has more digits, written out with no exponent,
-                than ``max_length``.
+            NumberConstraintError: ``'EXPONENT'``, where the power of ten of either part's leading
+                digit is outside decimal128's, -6,176 to 6,144.
         """
         return Complex(
             self._part(self.real_sign, self.real or "0"), self._part(self.imag_sign, self.imag)
@@ -318,5 +321,4 @@ class ComplexForm(_Form):
             integer,
             fraction,
             exponent_of(exponent_sign, exponent.lstrip("+-") or "0"),
-            self.max_length,
         )

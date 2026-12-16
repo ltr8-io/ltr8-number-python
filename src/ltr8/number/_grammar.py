@@ -156,9 +156,7 @@ class NumberGrammar:
         if integer is not None or fraction is not None:
             if fraction is None and exponent is None:
                 return form_of(IntegerForm, sign, integer)
-            return form_of(
-                FloatForm, sign, integer, fraction, exponent_sign, exponent, self._max_length
-            )
+            return form_of(FloatForm, sign, integer, fraction, exponent_sign, exponent)
         if inf is not None or nan is not None:
             return form_of(SpecialValueForm, sign, "nan" if inf is None else "infinity")
         radix = 16 if hexadecimal else 8 if octal else 2
@@ -200,7 +198,7 @@ class NumberGrammar:
         match = self._read(complex_format(self._switches), text, pos, endpos)
         sign, first, second_sign, second = match.groups()
         parts = (None, None, sign, first) if second is None else (sign, first, second_sign, second)
-        return form_of(ComplexForm, *parts, self._max_length)
+        return form_of(ComplexForm, *parts)
 
     def try_parse_complex(
         self, text: str, /, pos: int = 0, endpos: int = sys.maxsize

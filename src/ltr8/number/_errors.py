@@ -8,6 +8,7 @@ Reason: TypeAlias = Literal["CHARACTER", "END", "DECIMAL", "SPECIAL_VALUE", "RAN
 Constraint: TypeAlias = Literal[
     "MIN_LENGTH",
     "MAX_LENGTH",
+    "EXPONENT",
     "MIN",
     "EXCLUSIVE_MIN",
     "MAX",
@@ -70,8 +71,11 @@ class NumberConstraintError(NumberError):
 
     Attributes:
         constraint: The option broken, by its name in upper case, such as ``'MAX_LENGTH'`` or
-            ``'EXCLUSIVE_MIN'``. ``'MAX_LENGTH'`` is also the refusal of an ``int`` or a ``Decimal``
-            that has more digits than that when it is written out with no exponent.
+            ``'EXCLUSIVE_MIN'``. ``'MAX_LENGTH'`` is also the refusal of an ``int`` that has more
+            digits than that when it is written out with no exponent. ``'EXPONENT'`` is the rule,
+            and no option, of a ``Decimal``: its value is not zero and the power of ten of its
+            leading digit is outside IEEE 754 decimal128's, -6,176 to 6,144. It is judged after
+            ``'MAX_LENGTH'`` and before the bounds.
     """
 
     constraint: Constraint

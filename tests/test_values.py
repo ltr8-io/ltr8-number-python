@@ -1,8 +1,10 @@
 """The values that a form is, which no case of the suite states."""
 
+import contextlib
 import dataclasses
 import math
 import sys
+import time
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
@@ -18,6 +20,7 @@ from ltr8.number import (
     NumberConstraintError,
     NumberGrammar,
     NumberParser,
+    NumberSyntaxError,
     RationalForm,
     SpecialValueForm,
 )
@@ -71,22 +74,85 @@ def test_an_exact_decimal_is_as_written(text: str, unscaled: int, exponent: int)
 
 
 @pytest.mark.parametrize(
-    "text", ["1e128", "1e-128", "0e-128", "-12e127", "1e-700000000", "0.1e129"]
+    "text",
+    [
+        "1e6145",
+        "-1e6145",
+        "10e6144",
+        "0.1e6146",
+        "1e-6177",
+        "0.1e-6176",
+        "1e-700000000",
+        "1e700000000",
+        "1e9007199254740993",
+        "1e-9007199254740993",
+    ],
 )
-def test_an_exact_decimal_is_held_to_the_digits_of_its_grammar(text: str) -> None:
+def test_an_exact_decimal_is_held_to_decimal128s_exponent(text: str) -> None:
     for read in (_decimal_of, NumberParser(WIDE).parse_decimal):
         with pytest.raises(NumberConstraintError) as caught:
             read(text)
-        assert caught.value.constraint == "MAX_LENGTH"
-        assert str(caught.value) == (
-            "the value has more than 128 digits when it is written out with no exponent"
+        assert caught.value.constraint == "EXPONENT"
+        assert (
+            str(caught.value)
+            == "the exponent of the value is outside the range of decimal128, -6176 to 6144"
         )
-    wide, narrow = NumberGrammar(max_length=1_024), NumberGrammar(max_length=12)
-    if "700000000" not in text:
-        assert _decimal_of(text, wide) == Decimal(text)
-    with pytest.raises(NumberConstraintError):
-        _decimal_of("1e12", narrow)
-    assert _decimal_of("1e11", narrow) == Decimal("1e11")
+        assert caught.value.args == (str(caught.value), "EXPONENT")
+
+
+@pytest.mark.parametrize(
+    ("text", "unscaled", "exponent"),
+    [
+        ("1e6144", 1, 6144),
+        ("-9.99e6144", -999, 6142),
+        ("10e6143", 10, 6143),
+        ("1e-6176", 1, -6176),
+        ("0.1e-6175", 1, -6176),
+        ("1e200", 1, 200),
+        ("1e1024", 1, 1_024),
+        ("1e4932", 1, 4_932),
+        ("1e-128", 1, -128),
+        ("12e127", 12, 127),
+        ("9" * 40 + "e-6215", int("9" * 40), -6215),
+        # A zero is read whatever its exponent, its places held to 0 to 6,176.
+        ("0e-6176", 0, -6176),
+        ("0e-6177", 0, -6176),
+        ("-0.00e-9999", 0, -6176),
+        ("0e1000000000", 0, 0),
+        ("0e-1000000000", 0, -6176),
+    ],
+)
+def test_an_exact_decimal_is_read_within_decimal128s_exponent(
+    text: str, unscaled: int, exponent: int
+) -> None:
+    assert _same(_decimal_of(text), unscaled, exponent)
+    assert _same(NumberParser(WIDE).parse_decimal(text), unscaled, exponent)
+    # The limit on the text does not move it.
+    assert _same(_decimal_of(text, NumberGrammar(allow_leading_point=True)), unscaled, exponent)
+
+
+def test_an_integer_keeps_its_limit_on_its_digits() -> None:
+    parser = NumberParser(allow_integral_decimals=True)
+    assert parser.parse_int("1e127") == 10**127
+    for text in ("1e128", "1e6145", "1e700000000"):
+        with pytest.raises(NumberConstraintError) as caught:
+            parser.parse_int(text)
+        assert caught.value.constraint == "MAX_LENGTH"
+    assert (
+        NumberParser(NumberGrammar(max_length=12), allow_integral_decimals=True).parse_int("1e11")
+        == 10**11
+    )
+
+
+def test_a_far_exponent_costs_no_more_than_a_near_one() -> None:
+    # A value built from 1e1000000000 would have a billion places written out; none is made.
+    parser = NumberParser(WIDE)
+    began = time.perf_counter()
+    for _ in range(2_000):
+        for text in ("1e1000000000", "1e-1000000000", "1e" + "9" * 500, "0e-" + "9" * 500):
+            with contextlib.suppress(NumberConstraintError):
+                parser.parse_decimal(text)
+    assert time.perf_counter() - began < 2.0
 
 
 def test_an_exact_decimal_is_written_as_text_that_reads_back() -> None:
@@ -150,13 +216,13 @@ def test_the_complex_number_of_a_complex() -> None:
     assert _same(value("2i").real, 0, 0)
     assert _same(value("-0.0-0e5i").real, 0, -1)
     assert _same(value("-0.0-0e5i").imag, 0, 0)
-    # Where either part has too many digits, the whole is refused.
-    for text in ("1e128+1i", "1+1e128i", "1e-128i"):
+    # Where either part is outside decimal128's exponents, the whole is refused.
+    for text in ("1e6145+1i", "1+1e6145i", "1e-6177i"):
         form = WIDE.parse_complex(text)
         with pytest.raises(NumberConstraintError) as caught:
             form.to_complex()
-        assert caught.value.constraint == "MAX_LENGTH"
-        assert value(text, NumberGrammar(max_length=129)) is not None
+        assert caught.value.constraint == "EXPONENT"
+    assert value("1e128+1e-128i") == Complex(Decimal("1e128"), Decimal("1e-128"))
 
 
 def test_a_form_holds_a_number_past_every_type_whole() -> None:
@@ -202,34 +268,28 @@ def test_a_form_shows_its_parts() -> None:
     assert repr(WIDE.parse("-1_0")) == "IntegerForm(sign='-', digits='1_0')"
     assert repr(WIDE.parse("0xff")) == "BasedIntegerForm(sign=None, radix=16, digits='ff')"
     assert repr(WIDE.parse("1.50e+3")) == (
-        "FloatForm(sign=None, integer='1', fraction='50', exponent_sign='+', exponent='3',"
-        " max_length=128)"
+        "FloatForm(sign=None, integer='1', fraction='50', exponent_sign='+', exponent='3')"
     )
     assert repr(WIDE.parse("-.infinity")) == "SpecialValueForm(sign='-', special='infinity')"
     assert repr(WIDE.parse_rational("1/2")) == (
         "RationalForm(sign=None, numerator='1', denominator='2')"
     )
     assert repr(WIDE.parse_complex("1-2i")) == (
-        "ComplexForm(real_sign=None, real='1', imag_sign='-', imag='2', max_length=128)"
+        "ComplexForm(real_sign=None, real='1', imag_sign='-', imag='2')"
     )
 
 
 def test_equal_forms_answer_alike() -> None:
-    # One grammar's limit admits the digits of the value, and the other's does not.
+    # A form holds no limit of its grammar, so one text is one form whatever grammar read it.
     long = NumberGrammar(max_length=1_024)
-    pairs: list[tuple[FloatForm | ComplexForm, FloatForm | ComplexForm]] = []
     for text in ("1e500", "1.5"):
         first, second = NumberGrammar().parse(text), long.parse(text)
-        assert isinstance(first, FloatForm)
-        assert isinstance(second, FloatForm)
-        pairs.append((first, second))
+        assert first == second
+        assert len({first, second}) == 1
     for text in ("1e500i", "2i"):
-        pairs.append((NumberGrammar().parse_complex(text), long.parse_complex(text)))
-    for short, wide in pairs:
-        assert short != wide
-        assert len({short, wide}) == 2
-        assert (short.max_length, wide.max_length) == (128, 1_024)
-    # A form with no such limit is the same one, whatever grammar read it.
+        complex_form = NumberGrammar().parse_complex(text)
+        assert complex_form == long.parse_complex(text)
+        assert len({complex_form, long.parse_complex(text)}) == 1
     assert NumberGrammar().parse("12") == long.parse("12")
     assert NumberGrammar().parse_rational("1/2") == long.parse_rational("1/2")
 
@@ -262,3 +322,12 @@ def test_a_type_checker_refuses_to_make_a_form() -> None:
         IntegerForm("1")  # type: ignore[arg-type]
     with pytest.raises(TypeError):
         IntegerForm(digits="1")  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize(
+    ("text", "index", "reason"), [("1e6145x", 6, "CHARACTER"), ("+1e6145", 0, "CHARACTER")]
+)
+def test_the_form_is_judged_before_the_exponent(text: str, index: int, reason: str) -> None:
+    with pytest.raises(NumberSyntaxError) as caught:
+        NumberParser().parse_decimal(text)
+    assert (caught.value.reason, caught.value.index) == (reason, index)
