@@ -5,59 +5,43 @@ port; its patch is this port's own.
 
 ## Unreleased
 
-An exact decimal is bounded by IEEE 754 decimal128's exponents, not by its digits written out
-(ltr8-io/ltr8-number#50). A caller that matches every kind of refusal adds an arm for the new one;
-one that relied on `parse_decimal` refusing a value of many digits written out bounds the value
-itself.
+The first release ([#29](https://github.com/ltr8-io/ltr8-number/issues/29)). It reads a number's
+text in full, against a grammar the caller sets, from the `number` of RFC 8259 to wider forms other
+standards define, and gives its form as written and its exact value. It needs Python 3.11 or later,
+and has no runtime dependency.
 
-- Changed: the base of every refusal is `NumberParserError`, a `ValueError`, named after the parser
-  that raises it, and no longer `NumberError`. It is a `NumberSyntaxError`, a
-  `NumberConstraintError` or a `NumberLimitError`, and no other; a later version may add a kind, so
-  a caller keeps a default arm
-  ([ltr8-io/ltr8-number#59](https://github.com/ltr8-io/ltr8-number/issues/59)).
-- Added: `NumberLimitError`, a refusal no option moves, with `limit`, a `Limit` (`'EXPONENT'` or
-  `'RANGE'`), `bound`, an `int` on the side the value passed, and `index`, an `int` or `None`.
-  `'RANGE'`, a value that an `int64` cannot hold, is no longer a `NumberSyntaxError`'s reason, and
-  `'EXPONENT'` is no longer a constraint.
-- Added: the constraint `'REFUSE_OVERFLOW'`. A text that rounds to an infinity under
-  `refuse_overflow` is refused as that constraint, with no index, and no longer as the reason
-  `'RANGE'`.
-- Added: a `NumberConstraintError` carries `bound`, the figure a length was held to, for
-  `'MIN_LENGTH'` and `'MAX_LENGTH'`, and `None` for every other constraint.
-- Changed: the conformance suite is pinned to hub commit `520c164`. The reader maps the hub README's
-  list of limits onto `NumberLimitError`.
-- Added: the limit `'EXPONENT'`, in `Limit`, of a `NumberLimitError`. A `Decimal` read refuses a
-  value that is not zero and whose leading digit's power of ten is outside -6,176 to 6,144,
-  subnormals included, whatever the grammar's `max_length`. It is judged from the text's digits and
-  exponent before the `Decimal` is made, after the length and before the bounds, so
-  `1e1000000000` is refused as `1e6145` is.
-- Changed: `parse_decimal`, `FloatForm.to_decimal` and `ComplexForm.to_complex` no longer hold
-  `max_length` on the value's digits written out. `1e200`, `1e1024` and `1e-6176` are read under the
-  default limit, and `1e6145` and `1e-6177` are refused as the limit `'EXPONENT'`. A zero is read
-  whatever its exponent, with its places clamped to 0 to 6,176: `0e-9999` is `Decimal('0E-6176')`.
-  `parse_int` keeps `max_length` on its digits written out, so `1e128` is still refused there.
-- Removed: the attribute `max_length` of `FloatForm` and `ComplexForm`, which only the value's
-  digits used. A form shows, compares and hashes by the parts written alone: `1e500` is one form
-  under any limit.
-
-- Changed: a text's length counts code points, as every port's does, where it counted the bytes of
-  its UTF-8. `max_length` and `min_length` keep their figures, 128 by default and 1,024 at most, and
-  their messages say "code points". A text of 100 two-byte characters, over the limit before, is
-  within it now. A lone surrogate is one code point, and a high and a low one after it are two
-  ([#41](https://github.com/ltr8-io/ltr8-number/issues/41)).
-- Changed: a refusal holds nothing of the text. A `NumberSyntaxError` for `CHARACTER` no longer
-  names the character: its message is `no number goes on at index 2`, where it was
-  `no number goes on with 'x' at index 2`. No attribute, cause or context ever held the text
-  ([#45](https://github.com/ltr8-io/ltr8-number/issues/45)).
-- Changed: the message of a `SPECIAL_VALUE` and of a `RANGE` refusal states the index, as the others
-  do: `the value at index 2 is outside the range of a signed integer of 64 bits`. The index was
-  always in `error.index`.
-- Added: the library. `NumberGrammar` reads a number's text in full to its form, under RFC 8259's
-  grammar or a wider one, and a rational and a complex number beside it. `NumberParser` reads one to
-  an `int`, a `float` or a `decimal.Decimal`, and judges its exact value by bounds
-  ([#29](https://github.com/ltr8-io/ltr8-number/issues/29)).
-- Fixed: on CPython 3.11.0 to 3.11.4, whose `re` has a fault in a possessive group, a text with a
-  separator was read wrongly where separators are allowed. `1__` was refused at the wrong index, and
-  `1_.5`, which is no number, was read: `parse_decimal("1_.5")` gave `Decimal('1.5')`,
-  `is_valid("1_.5")` was true, and `parse_float("1_.5")` raised a bare `ValueError`. The grammar's
-  separators are written so that no group fails at or after a repeat.
+- `NumberGrammar(...)` takes five switches by keyword, each off until given: `allow_plus_sign`,
+  `allow_leading_point`, `allow_separators`, `allow_radix_prefixes` and `allow_special_values`.
+  `NumberGrammar()` reads exactly RFC 8259's `number`. A grammar reads a `number` to its form
+  (`parse`, `try_parse`, `is_valid`), a `RationalForm` (`parse_rational`, `try_parse_rational`), a
+  `ComplexForm` (`parse_complex`, `try_parse_complex`), and answers where the number that opens a
+  text ends (`scan`, `try_scan`). Every read takes `pos` and `endpos`, as `re` does, and an index
+  counts code points from the whole text's start.
+- A text is held to `min_length` and `max_length`, in code points, before it is read: 128 at most
+  unless the grammar sets another, and 1,024 at most whatever it sets. A scan is held to neither.
+- `NumberParser(grammar, ...)` reads a text to an `int` of 64 bits (`parse_int64`) or of any size
+  (`parse_int`), the nearest `float` of a binary64 or a binary32 (`parse_float`,
+  `parse_float32`), a hexadecimal float to either (`parse_hex_float`, `parse_hex_float32`), and a
+  `decimal.Decimal` with its digits as written (`parse_decimal`). Each has a `try_` read that
+  answers `None` in place of a refusal. A float is rounded once from the exact value, ties to even,
+  and may be an infinity or a zero.
+- The parser's options, by keyword: `allow_integral_decimals`, which reads `1.0` and `1e3` as
+  integers; `refuse_overflow`, which refuses a finite text that rounds to an infinity; and `min`,
+  `exclusive_min`, `max`, `exclusive_max` and `multiple_of`, each an `int` or a `Decimal`, each
+  judging the exact value the text writes.
+- `parse_int` holds `max_length` on its value's digits written out too. `parse_decimal` holds the
+  power of ten of a value's leading digit to IEEE 754 decimal128's, -6,176 to 6,144, subnormals
+  included, and reads a zero whatever its exponent, with its places held to 0 to 6,176.
+- A refusal is a `NumberParserError`, a `ValueError`, of three kinds: a `NumberSyntaxError`, with a
+  `reason`, `'CHARACTER'`, `'END'`, `'DECIMAL'` or `'SPECIAL_VALUE'`, and an `index`; a
+  `NumberConstraintError`, with the `constraint` broken and the `bound` of a length, or `None`; and
+  a `NumberLimitError`, with the `limit`, `'EXPONENT'` or `'RANGE'`, its `bound` and an `index`, or
+  `None`. Their types are `Reason`, `Constraint` and `Limit`. A message holds nothing of the text.
+- The forms, `IntegerForm`, `BasedIntegerForm`, `FloatForm`, `SpecialValueForm`, `RationalForm`
+  and `ComplexForm`, hold each part as written, and read on to a value: `value`, `to_decimal`,
+  `to_float`, `to_fraction`, a `fractions.Fraction`, and `to_complex`, a `Complex` of two
+  decimals. `to_decimal` and `to_complex` refuse an exponent past decimal128's as `parse_decimal`
+  does. `format_float` writes a `float` as a token the grammar reads.
+- What surrounds a read does not change its answer: not the `decimal` context, nor
+  `sys.set_int_max_str_digits`. On CPython 3.11.0 to 3.11.4, whose `re` has a fault in a possessive
+  group, a text with a separator is read as on every other version.
