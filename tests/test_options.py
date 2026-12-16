@@ -9,7 +9,13 @@ from typing import Any
 
 import pytest
 
-from ltr8.number import NumberConstraintError, NumberGrammar, NumberParser, NumberSyntaxError
+from ltr8.number import (
+    NumberConstraintError,
+    NumberGrammar,
+    NumberLimitError,
+    NumberParser,
+    NumberSyntaxError,
+)
 
 SWITCHES = (
     "allow_plus_sign",
@@ -228,7 +234,7 @@ def test_pickles_and_copies(protocol: int) -> None:
             assert restored == value
             assert repr(restored) == repr(value)
     form: Any = pickle.loads(pickle.dumps(NumberGrammar(max_length=8).parse("1e6145"), protocol))
-    with pytest.raises(NumberConstraintError):
+    with pytest.raises(NumberLimitError):
         form.to_decimal()
 
 

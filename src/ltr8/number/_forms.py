@@ -6,7 +6,7 @@ from decimal import Decimal
 from fractions import Fraction
 from typing import TYPE_CHECKING, Literal, Never, TypeAlias, TypeVar
 
-from ._errors import NumberConstraintError
+from ._errors import NumberConstraintError, NumberLimitError
 from ._exact import based_to_int, digits_to_int, int_to_decimal, make_decimal
 
 Sign: TypeAlias = Literal["+", "-"]
@@ -63,11 +63,14 @@ GREATEST_EXPONENT = 6_144
 _LEAST_EXPONENT_MAGNITUDE = -LEAST_EXPONENT
 
 
-def exponent_refusal() -> NumberConstraintError:
-    return NumberConstraintError(
+def exponent_refusal(power: int) -> NumberLimitError:
+    """The refusal of a leading digit's power of ten, whose bound is the side it passed."""
+    return NumberLimitError(
         "the exponent of the value is outside the range of decimal128,"
         f" {LEAST_EXPONENT} to {GREATEST_EXPONENT}",
         "EXPONENT",
+        LEAST_EXPONENT if power < LEAST_EXPONENT else GREATEST_EXPONENT,
+        None,
     )
 
 
@@ -75,6 +78,7 @@ def digits_refusal(max_length: int) -> NumberConstraintError:
     return NumberConstraintError(
         f"the value has more than {max_length} digits when it is written out with no exponent",
         "MAX_LENGTH",
+        max_length,
     )
 
 
@@ -92,8 +96,9 @@ def exact_decimal(
         # figure the exponent's reader has cut. It has no sign either.
         return make_decimal(False, "0", -min(max(places, 0), _LEAST_EXPONENT_MAGNITUDE))
     # The digits are at most the text's, so the sum is of the digits and the exponent alone.
-    if not LEAST_EXPONENT <= len(digits) - 1 - places <= GREATEST_EXPONENT:
-        raise exponent_refusal()
+    power = len(digits) - 1 - places
+    if not LEAST_EXPONENT <= power <= GREATEST_EXPONENT:
+        raise exponent_refusal(power)
     return make_decimal(sign == "-", digits, -places)
 
 
@@ -199,7 +204,7 @@ class FloatForm(_Form):
         The exact value, with its places as written: what ``NumberParser.parse_decimal`` answers.
 
         Raises:
-            NumberConstraintError: ``'EXPONENT'``, where the power of ten of its leading digit is
+            NumberLimitError: ``'EXPONENT'``, where the power of ten of its leading digit is
                 outside decimal128's, -6,176 to 6,144.
         """
         exponent = exponent_of(self.exponent_sign, self.exponent)
@@ -305,7 +310,7 @@ class ComplexForm(_Form):
         part that is not written.
 
         Raises:
-            NumberConstraintError: ``'EXPONENT'``, where the power of ten of either part's leading
+            NumberLimitError: ``'EXPONENT'``, where the power of ten of either part's leading
                 digit is outside decimal128's, -6,176 to 6,144.
         """
         return Complex(

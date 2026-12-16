@@ -19,6 +19,7 @@ from ltr8.number import (
     IntegerForm,
     NumberConstraintError,
     NumberGrammar,
+    NumberLimitError,
     NumberParser,
     NumberSyntaxError,
     RationalForm,
@@ -90,14 +91,16 @@ def test_an_exact_decimal_is_as_written(text: str, unscaled: int, exponent: int)
 )
 def test_an_exact_decimal_is_held_to_decimal128s_exponent(text: str) -> None:
     for read in (_decimal_of, NumberParser(WIDE).parse_decimal):
-        with pytest.raises(NumberConstraintError) as caught:
+        with pytest.raises(NumberLimitError) as caught:
             read(text)
-        assert caught.value.constraint == "EXPONENT"
+        assert caught.value.limit == "EXPONENT"
+        assert caught.value.bound == (-6_176 if "e-" in text else 6_144)
+        assert caught.value.index is None
         assert (
             str(caught.value)
             == "the exponent of the value is outside the range of decimal128, -6176 to 6144"
         )
-        assert caught.value.args == (str(caught.value), "EXPONENT")
+        assert caught.value.args == (str(caught.value), "EXPONENT", caught.value.bound, None)
 
 
 @pytest.mark.parametrize(
@@ -150,7 +153,7 @@ def test_a_far_exponent_costs_no_more_than_a_near_one() -> None:
     began = time.perf_counter()
     for _ in range(2_000):
         for text in ("1e1000000000", "1e-1000000000", "1e" + "9" * 500, "0e-" + "9" * 500):
-            with contextlib.suppress(NumberConstraintError):
+            with contextlib.suppress(NumberConstraintError, NumberLimitError):
                 parser.parse_decimal(text)
     assert time.perf_counter() - began < 2.0
 
@@ -219,9 +222,9 @@ def test_the_complex_number_of_a_complex() -> None:
     # Where either part is outside decimal128's exponents, the whole is refused.
     for text in ("1e6145+1i", "1+1e6145i", "1e-6177i"):
         form = WIDE.parse_complex(text)
-        with pytest.raises(NumberConstraintError) as caught:
+        with pytest.raises(NumberLimitError) as caught:
             form.to_complex()
-        assert caught.value.constraint == "EXPONENT"
+        assert caught.value.limit == "EXPONENT"
     assert value("1e128+1e-128i") == Complex(Decimal("1e128"), Decimal("1e-128"))
 
 

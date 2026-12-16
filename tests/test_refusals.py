@@ -2,6 +2,7 @@
 
 import copy
 import gc
+import math
 import pickle
 import weakref
 from decimal import Decimal
@@ -11,9 +12,10 @@ import pytest
 
 from ltr8.number import (
     NumberConstraintError,
-    NumberError,
     NumberGrammar,
+    NumberLimitError,
     NumberParser,
+    NumberParserError,
     NumberSyntaxError,
 )
 
@@ -43,15 +45,6 @@ PARSER = NumberParser(WIDE, refuse_overflow=True)
             0,
             "a special value at index 0 is neither an integer nor a decimal",
         ),
-        (
-            "parse_int64",
-            "9223372036854775808",
-            "RANGE",
-            0,
-            "the value at index 0 is outside the range of a signed integer of 64 bits",
-        ),
-        ("parse_float", "1e999", "RANGE", 0, "the value at index 0 rounds to an infinity"),
-        ("parse_float32", "1e40", "RANGE", 0, "the value at index 0 rounds to an infinity"),
     ],
 )
 def test_says_why_and_where(read: str, text: str, reason: str, index: int, message: str) -> None:
@@ -68,13 +61,6 @@ def test_says_why_and_where(read: str, text: str, reason: str, index: int, messa
 @pytest.mark.parametrize(
     ("read", "text", "reason", "message"),
     [
-        (
-            "parse_int64",
-            "xx9223372036854775808",
-            "RANGE",
-            "the value at index 2 is outside the range of a signed integer of 64 bits",
-        ),
-        ("parse_float", "xx1e999", "RANGE", "the value at index 2 rounds to an infinity"),
         (
             "parse_int",
             "xx.nan",
@@ -137,10 +123,10 @@ def test_names_a_length_of_the_text() -> None:
     assert str(caught.value) == "the text is longer than the maximum length of 3 code points"
 
 
-def _errors() -> list[NumberError]:
-    errors: list[NumberError] = []
+def _errors() -> list[NumberParserError]:
+    errors: list[NumberParserError] = []
     for text in ("1.x", "1" * 129):
-        with pytest.raises(NumberError) as caught:
+        with pytest.raises(NumberParserError) as caught:
             PARSER.parse_int(text)
         errors.append(caught.value)
     return errors
@@ -191,11 +177,11 @@ class _Document(str):
 
 
 def test_holds_the_text_by_its_traceback_alone() -> None:
-    def refusal() -> tuple[NumberError, weakref.ref[_Document]]:
+    def refusal() -> tuple[NumberParserError, weakref.ref[_Document]]:
         document = _Document("[1.x]")
         try:
             PARSER.parse_float(document, 1, 4)
-        except NumberError as error:
+        except NumberParserError as error:
             return error, weakref.ref(document)
         raise AssertionError("the text was not refused")
 
@@ -273,19 +259,19 @@ _BOUNDED: list[dict[str, Any]] = [
 ]
 
 
-def _refusals() -> list[tuple[str, NumberError]]:
-    found: list[tuple[str, NumberError]] = []
+def _refusals() -> list[tuple[str, NumberParserError]]:
+    found: list[tuple[str, NumberParserError]] = []
     for name, options, text in _REFUSED:
         read: Any
         if name in {"parse", "scan", "parse_rational", "parse_complex"}:
             read = getattr(NumberGrammar(**options), name)
         else:
             read = getattr(NumberParser(NumberGrammar(**options), refuse_overflow=True), name)
-        with pytest.raises(NumberError) as caught:
+        with pytest.raises(NumberParserError) as caught:
             read(text)
         found.append((text, caught.value))
     for bounds in _BOUNDED:
-        with pytest.raises(NumberError) as caught:
+        with pytest.raises(NumberParserError) as caught:
             NumberParser(**bounds).parse_int("7654321")
         found.append(("7654321", caught.value))
     return found
@@ -319,3 +305,44 @@ def test_a_refusal_holds_nothing_of_the_text() -> None:
         assert '"' not in str(error), (text, str(error))
         assert error.__cause__ is None, text
         assert error.__context__ is None, text
+
+
+@pytest.mark.parametrize(
+    ("text", "bound", "index", "message"),
+    [
+        ("9223372036854775808", 2**63 - 1, 0, "the value at index 0 is outside the range"),
+        ("-9223372036854775809", -(2**63), 0, "the value at index 0 is outside the range"),
+        ("9" * 100, 2**63 - 1, 0, "the value at index 0 is outside the range"),
+    ],
+)
+def test_a_value_past_an_int64_is_the_limit_range(
+    text: str, bound: int, index: int, message: str
+) -> None:
+    for start in (0, 2):
+        with pytest.raises(NumberLimitError) as caught:
+            PARSER.parse_int64("xx" + text if start else text, start)
+        error = caught.value
+        assert (error.limit, error.bound, error.index) == ("RANGE", bound, index + start)
+        assert str(error).startswith(message.replace("index 0", f"index {index + start}"))
+        assert error.args == (str(error), "RANGE", bound, index + start)
+        assert isinstance(error, NumberParserError)
+        assert type(error) is NumberLimitError
+    assert PARSER.parse_int64("9223372036854775807") == 2**63 - 1
+    assert PARSER.parse_int64("-9223372036854775808") == -(2**63)
+
+
+@pytest.mark.parametrize(
+    ("read", "text"),
+    [("parse_float", "1e999"), ("parse_float32", "1e40"), ("parse_float", "-1e999")],
+)
+def test_an_infinity_is_refused_as_the_constraint_refuse_overflow(read: str, text: str) -> None:
+    refusing = NumberParser(refuse_overflow=True)
+    for start in (0, 2):
+        with pytest.raises(NumberConstraintError) as caught:
+            getattr(refusing, read)("xx" + text if start else text, start)
+        error = caught.value
+        assert (error.constraint, error.bound) == ("REFUSE_OVERFLOW", None)
+        assert str(error) == f"the value at index {start} rounds to an infinity"
+        assert error.args == (str(error), "REFUSE_OVERFLOW", None)
+        assert not hasattr(error, "index")
+    assert math.isinf(getattr(NumberParser(WIDE), read)(text))

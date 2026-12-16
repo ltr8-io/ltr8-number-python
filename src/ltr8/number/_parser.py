@@ -9,7 +9,7 @@ from re import Match
 from typing import Any, NamedTuple, final
 
 from ._bounds import Bounds
-from ._errors import NumberSyntaxError
+from ._errors import NumberConstraintError, NumberLimitError, NumberSyntaxError
 from ._exact import (
     Exact,
     based_to_int,
@@ -36,6 +36,8 @@ _JSON = NumberGrammar()
 
 # The decimal digits of the greatest integer of 64 bits.
 _INT64_DIGITS = 19
+_INT64_LEAST = -(2**63)
+_INT64_GREATEST = 2**63 - 1
 
 
 class _Binary(NamedTuple):
@@ -63,7 +65,9 @@ class NumberParser:
     - ``NumberSyntaxError`` if the text is no number of the grammar, or one that the type cannot
       hold;
     - ``NumberConstraintError`` if the text breaks a length of the grammar, or its value a bound or
-      the step.
+      the step, or rounds to an infinity under ``refuse_overflow``;
+    - ``NumberLimitError`` if its value is past a limit that no option moves: a 64-bit integer's
+      range, or a ``Decimal``'s exponent.
 
     Args:
         grammar: What texts are numbers. Without one, RFC 8259's ``number``.
@@ -149,7 +153,7 @@ class NumberParser:
         """
         The exact number as a ``Decimal``, its places as written: ``1.50`` keeps two. No context
         rounds it. A zero has no sign, no exponent above 0 and none below -6,176. One whose leading
-        digit's power of ten is outside -6,176 to 6,144 is refused as ``EXPONENT``.
+        digit's power of ten is outside -6,176 to 6,144 is refused as the limit ``EXPONENT``.
         """
         grammar = self._grammar
         match = grammar._read(grammar._number, text, pos, endpos)
@@ -306,7 +310,9 @@ class NumberParser:
         """Refuses an infinity that a number, and no special value, was rounded to."""
         if self._refuse_overflow and math.isinf(value):
             at = match.start()
-            raise NumberSyntaxError(f"the value at index {at} rounds to an infinity", "RANGE", at)
+            raise NumberConstraintError(
+                f"the value at index {at} rounds to an infinity", "REFUSE_OVERFLOW"
+            )
 
     def _judge(self, match: Match[str]) -> None:
         """Judges the exact value of a ``number`` by the bounds and the step."""
@@ -351,10 +357,14 @@ def _is_special(match: Match[str]) -> bool:
     return match["infinity"] is not None or match["nan"] is not None
 
 
-def _out_of_int64(match: Match[str]) -> NumberSyntaxError:
+def _out_of_int64(match: Match[str]) -> NumberLimitError:
     at = match.start()
-    return NumberSyntaxError(
-        f"the value at index {at} is outside the range of a signed integer of 64 bits", "RANGE", at
+    bound = _INT64_LEAST if match["sign"] == "-" else _INT64_GREATEST
+    return NumberLimitError(
+        f"the value at index {at} is outside the range of a signed integer of 64 bits",
+        "RANGE",
+        bound,
+        at,
     )
 
 

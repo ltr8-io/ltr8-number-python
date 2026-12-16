@@ -7,7 +7,7 @@ from operator import index
 from re import Match
 from typing import Any, TypeVar, final
 
-from ._errors import NumberConstraintError, NumberError, NumberSyntaxError
+from ._errors import NumberConstraintError, NumberParserError, NumberSyntaxError
 from ._forms import (
     BasedIntegerForm,
     ComplexForm,
@@ -36,7 +36,7 @@ def attempt(read: Callable[[str, int, int], _T], text: str, pos: int, endpos: in
     """What ``read`` answers, with None in place of its refusal."""
     try:
         return read(text, pos, endpos)
-    except NumberError:
+    except NumberParserError:
         return None
 
 
@@ -235,11 +235,13 @@ class NumberGrammar:
             raise NumberConstraintError(
                 f"the text is shorter than the minimum length of {self._min_length} code points",
                 "MIN_LENGTH",
+                self._min_length,
             )
         if length > self._max_length:
             raise NumberConstraintError(
                 f"the text is longer than the maximum length of {self._max_length} code points",
                 "MAX_LENGTH",
+                self._max_length,
             )
         match = form.whole.fullmatch(text, start, end)
         if match is None:
