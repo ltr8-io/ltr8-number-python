@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ltr8-number"
-version = "0.0.0.dev0"
+version = "1.0.0"
 description = "Reads a number's text in full against a grammar the caller sets, RFC 8259's by default, and gives its form and its exact value. Zero dependencies."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -13,7 +13,7 @@ license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "David Ryan", email = "oobles@users.noreply.github.com" }]
 keywords = ["number", "parser", "rfc8259", "json", "decimal", "integer", "float", "ieee754"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
@@ -26,8 +26,6 @@ classifiers = [
   "Topic :: Software Development :: Libraries",
   "Topic :: Text Processing",
   "Typing :: Typed",
-  # PyPI refuses a package of this classifier. It goes in the change that sets the first version.
-  "Private :: Do Not Upload",
 ]
 dependencies = []
 

@@ -23,7 +23,11 @@ by the project's conformance suite.
   points is a `str`'s own length, so it takes no help from ltr8-unicode-units.
 - Typed: the package carries `py.typed`, and its own types pass `mypy --strict`.
 
-Nothing is released yet, so there is no package to install.
+The package is `ltr8-number` and the module is `ltr8.number`:
+
+```
+pip install ltr8-number
+```
 
 ## A first look
 
@@ -383,4 +387,4 @@ of TSON and is useful without it.
 
 Copyright (c) 2026, [Litterat Pty Ltd](https://litterat.io).
 
-Apache License 2.0; see [LICENSE](LICENSE).
+Apache License 2.0; see [LICENSE](https://github.com/ltr8-io/ltr8-number-python/blob/main/LICENSE).
