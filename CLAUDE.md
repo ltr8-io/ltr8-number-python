@@ -107,8 +107,7 @@ agreed it. `pyproject.toml` holds the version of the release, `1.0.0`, and no
    owner `ltr8-io`, repository `ltr8-number-python`, workflow `release.yml`, environment `pypi`.
    Without the environment the workflow would wait for nobody.
 2. A pull request sets `version`, in PEP 440's spelling, gives the changelog's section its version
-   and day, and the README the version released. On the owner's word its merge commit is tagged
-   `v<version>`.
+   and day. On the owner's word its merge commit is tagged `v<version>`.
 3. The tag runs `.github/workflows/release.yml`. It refuses a tag that is not the version or is not
    on `main`, runs the CI job on Python 3.11, and waits at the environment for the owner, whose
    approval publishes.
