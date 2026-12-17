@@ -3,7 +3,7 @@
 What each version of `ltr8-number` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.0.0 - 2026-12-17
 
 The first release ([#29](https://github.com/ltr8-io/ltr8-number/issues/29)). It reads a number's
 text in full, against a grammar the caller sets, from the `number` of RFC 8259 to wider forms other
@@ -29,9 +29,10 @@ and has no runtime dependency.
   integers; `refuse_overflow`, which refuses a finite text that rounds to an infinity; and `min`,
   `exclusive_min`, `max`, `exclusive_max` and `multiple_of`, each an `int` or a `Decimal`, each
   judging the exact value the text writes.
-- `parse_int` holds `max_length` on its value's digits written out too. `parse_decimal` holds the
-  power of ten of a value's leading digit to IEEE 754 decimal128's, -6,176 to 6,144, subnormals
-  included, and reads a zero whatever its exponent, with its places held to 0 to 6,176.
+- The lengths: `parse_int` holds `max_length` on its value's digits written out too.
+  `parse_decimal` holds the power of ten of a value's leading digit to IEEE 754 decimal128's,
+  -6,176 to 6,144, subnormals included, and reads a zero whatever its exponent, with its places
+  held to 0 to 6,176.
 - A refusal is a `NumberParserError`, a `ValueError`, of three kinds: a `NumberSyntaxError`, with a
   `reason`, `'CHARACTER'`, `'END'`, `'DECIMAL'` or `'SPECIAL_VALUE'`, and an `index`; a
   `NumberConstraintError`, with the `constraint` broken and the `bound` of a length, or `None`; and
