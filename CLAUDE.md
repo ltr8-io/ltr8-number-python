@@ -137,26 +137,50 @@ agreed it. `pyproject.toml` holds the next development version, `1.0.1.dev0`, an
 
 Each is easy to break silently; the test that holds it is named.
 
-- **Every case of the suite is asked, and passes but those listed**: 8,002 at the pin, of which 779
-  are skipped, the cases of the capability `octets`, and 7,223 run, with the count of each format
-  asserted (`test_conformance_suite.py`). Each is asked of the read that raises, of the one that
-  answers None, and of a range of a larger text. A bound is given as a `Decimal`, and again as an
-  `int` where it is one. The 576 cases `tests/changed.py` lists are of rules the hub changed after
-  the pin, each named with its rule, and are held to fail; one listed that passes fails the test.
-  A case is never changed to fit the port.
+- **Every case of the suite is asked, and passes**: 30,631 at the pin, of version 3 of the case
+  format, of which 779 are skipped, the cases of the capability `octets`, since every read takes a
+  `str`, and 29,852 run. The suite's reader is `tests/hub/`, the same bytes in every Python port,
+  and `tests/hub_adapter.py` is this port's adapter of it, the one file that names the library. The
+  count of each file and each capability is asserted, and the capabilities, the README's tables, its
+  own sections and the spellings out of bounds are held to the adapter's listing both ways
+  (`test_hub_suite.py::test_the_suite_passes`). Each case is asked of every read of the format of no
+  option, of the standard format and of one made with the reader's caller refusals, of the whole
+  text and of a range of a larger text, of every write and every check, and each figure of the run
+  is the adapter's exactly, and held to a count of the case files
+  (`::test_the_figures_are_counted_from_the_cases`). A `scan` accepted is asked of the whole text
+  alone, since the shared reader cannot yet move the end it states to a range's start; a `scan`
+  refused is asked in a range too. The rational and complex forms, of `parse_rational` and
+  `parse_complex`, are asked of each case of a text of `rational` and `complex`, through the
+  adapter's `more`. A case is never changed to fit the port. A refusal is compared exactly, its
+  kind, its reason or constraint, its index, its count and its bound, of a read and of a write, and
+  holds nothing of the caller's text, its surroundings in a range, or its octets. The run's notes
+  list first, under `NOT HELD:`, what the adapter claims and no reader can hold: the sections of the
+  README stated as asking a port nothing of their own, and `rational: write: 11 values declined by
+  the adapter`, the 11 `value` cases of terms not in their lowest, which a `Fraction` cannot hold as
+  given, and which `write_value` is asked.
+- **A suite that is not fetched, or is of another commit, fails** and never skips
+  (`::test_a_checkout_at_another_commit_or_none_is_a_fault` and
+  `::test_the_environment_names_a_checkout_held_to_the_pin`). Each plant the hub's tool makes, and
+  each table of the README planted, fails the reader alone by the hold it names
+  (`::test_each_plant_of_the_hub_fails_by_its_hold`,
+  `::test_each_table_of_the_readme_is_held_both_ways`). So does an answer planted in the library:
+  each entry point answered wrong, or left out, fails the first case that asks it
+  (`::test_each_entry_planted_wrong_fails`, `::test_each_entry_left_out_fails`).
+- **The suite's reader passes over nothing it does not know**: `tests/hub/test_reader.py` runs it
+  over a made-up library and hub (`tests/hub/made_up.py`), each of whose plants fails by the hold
+  that catches it. The reader knows nothing of numbers, so that another port can take it.
+- **No test is skipped**: a skip would pass where the suite is not fetched (`tests/conftest.py`,
+  `tests/hub/test_reader.py::test_no_test_is_skipped`).
 - **A length is a count of code points** (`test_length.py`): at the limit, one under and one over,
   for a character of each width and a lone surrogate, and a range of a larger text.
 - **A refusal holds nothing of the text**
   (`test_refusals.py::test_a_refusal_holds_nothing_of_the_text`): not its message, args, notes,
   cause or context, for every way to refuse, with a refusal at a character outside ASCII, each
   character looked for as itself, as an escape and as `U+XXXX`, and no quoted character.
-- **The suite's reader passes over nothing it does not know** (`test_suite_reader.py`).
-  `suite_reader.py` knows nothing of numbers, so that another port can take it.
 - **What surrounds a read changes no answer**: not a `decimal` context of one digit that traps every
-  signal, nor `sys.set_int_max_str_digits` at its least
-  (`test_conformance_suite.py::test_answers_alike_whatever_surrounds_it`, which runs the whole suite
-  so). No arithmetic is done on a `Decimal`: its constructor and `as_tuple` take no context, where
-  `+`, `%` and `abs` do.
+  signal, nor `sys.set_int_max_str_digits` at its least (`test_surroundings.py`, which runs the
+  whole suite so, through the shared reader). No arithmetic is done on a `Decimal`: its constructor
+  and `as_tuple` take no context, where `+`, `%` and `abs` do.
 - **An `int` of many digits is read by `digits_to_int`, written by `int_to_digits`, and made a
   `Decimal` by `int_to_decimal`.** `Decimal` is no way round the limit on digits. A Python may be
   built with no `_decimal`, and its `decimal` is then in Python, and goes by `int(text)` and

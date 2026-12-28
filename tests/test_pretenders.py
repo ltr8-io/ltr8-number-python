@@ -477,9 +477,12 @@ def _held_decimal(sign: object, digits: object, exponent: object) -> Decimal:
     return value
 
 
-@pytest.mark.skipif(not _PURE, reason="the decimal built in C holds no slots of Python's")
 def test_a_decimal_whose_slots_hold_lying_parts_is_written_by_their_values() -> None:
-    # Run by ``tests/pure_decimal.py``, with the ``decimal`` written in Python.
+    # Of the ``decimal`` written in Python, which ``tests/pure_decimal.py`` runs. The one built in C
+    # holds its parts in no slot a caller can set, and a test is never skipped (``conftest.py``).
+    if not _PURE:
+        assert not hasattr(Decimal, "_exp")
+        return
     _ASKED.clear()
     value = _held_decimal(_CountedInt(1), _CountedStr("15"), _CountedInt(-1))
     assert DecimalFormat.STANDARD.write(value) == "-1.5"

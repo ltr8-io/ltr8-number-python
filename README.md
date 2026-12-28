@@ -578,10 +578,10 @@ machine, and only indicative:
 ## Conformance
 
 The library passes every case of the project's conformance suite that it asks, kept at the hub, at
-the commit its file `SUITE_PIN` names. It skips the 779 cases of the capability `octets`, which a
-port that reads no octets lacks, and runs the other 7,223. Of those, the 576 that
-`tests/changed.py` lists are of rules the hub has changed since that commit, each named there, and
-are held to fail; every other is held to pass.
+the commit its file `SUITE_PIN` names, written to version 3 of the case format. It skips the 779
+cases of the capability `octets`, which a port that reads no octets lacks, and runs the other
+29,852. The suite's reader, `tests/hub/`, is the same in every Python port of the ltr8 family, and
+`tests/hub_adapter.py` maps it onto this library.
 
 ## Building
 
