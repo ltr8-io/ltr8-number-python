@@ -19,6 +19,7 @@ from ltr8.number import (
     FloatFormat,
     IntegerFormat,
     IntegerSize,
+    NumberConstraintError,
     NumberGrammar,
     RationalFormat,
     format_float,
@@ -362,6 +363,139 @@ def test_a_fraction_whose_slots_hold_no_terms_is_none() -> None:
     Fraction.__dict__["_numerator"].__set__(odd, 1.5)
     with pytest.raises(TypeError, match="a term that is no int, but float"):
         RationalFormat.STANDARD.write(odd)
+
+
+# A slot holds what its descriptor is given: ``True``, or an ``int`` or a ``str`` of a subclass
+# whose every method lies and is counted. Such a term is refused, or read as the plain value.
+
+_ASKED: list[str] = []
+
+
+def _lying(kind: type, names: tuple[str, ...]) -> type:
+    def method(name: str) -> Any:
+        def lie(self: object, *args: object) -> Any:
+            _ASKED.append(name)
+            return getattr(kind, name)(kind(), *args)
+
+        return lie
+
+    return type(f"_Counted{kind.__name__.title()}", (kind,), {name: method(name) for name in names})
+
+
+_INT_METHODS = (
+    "__index__",
+    "__int__",
+    "__str__",
+    "__repr__",
+    "__format__",
+    "__neg__",
+    "__abs__",
+    "__pos__",
+    "__eq__",
+    "__ne__",
+    "__lt__",
+    "__le__",
+    "__gt__",
+    "__ge__",
+    "__bool__",
+    "__hash__",
+    "__add__",
+    "__radd__",
+    "__sub__",
+    "__rsub__",
+    "__mul__",
+    "__rmul__",
+    "__floordiv__",
+    "__mod__",
+    "__divmod__",
+    "__pow__",
+    "__rpow__",
+    "bit_length",
+)
+_STR_METHODS = (
+    "__str__",
+    "__repr__",
+    "__format__",
+    "__iter__",
+    "__getitem__",
+    "__len__",
+    "__eq__",
+    "__ne__",
+    "__hash__",
+    "__contains__",
+    "lstrip",
+    "strip",
+    "join",
+    "isdigit",
+)
+_CountedInt = _lying(int, _INT_METHODS)
+_CountedStr = _lying(str, _STR_METHODS)
+
+
+def _held_fraction(numerator: object, denominator: object) -> Fraction:
+    value = Fraction(1, 2)
+    Fraction.__dict__["_numerator"].__set__(value, numerator)
+    Fraction.__dict__["_denominator"].__set__(value, denominator)
+    return value
+
+
+@pytest.mark.parametrize(("numerator", "denominator"), [(True, 2), (3, True), (False, 1)])
+def test_a_fraction_whose_slot_holds_a_bool_is_none(numerator: object, denominator: object) -> None:
+    value = _held_fraction(numerator, denominator)
+    fmt = RationalFormat.STANDARD
+    for call in (fmt.write, fmt.is_writable, RationalFormat(max_length=1).is_writable):
+        with pytest.raises(TypeError, match="a term that is no int, but bool"):
+            call(value)
+    with pytest.raises(TypeError, match="a term that is no int, but bool"):
+        fmt.write_str(fmt.write(value))
+
+
+def test_a_fraction_whose_slot_holds_a_lying_int_is_written_by_its_value() -> None:
+    _ASKED.clear()
+    value = _held_fraction(_CountedInt(-30), _CountedInt(7))
+    fmt = RationalFormat.STANDARD
+    assert fmt.write(value) == "-30/7"
+    assert fmt.write_str(fmt.write(value)) == "-30/7"
+    assert fmt.is_writable(value)
+    assert not RationalFormat(max_length=4).is_writable(value)
+    with pytest.raises(NumberConstraintError) as caught:
+        RationalFormat(max_length=4).write(value)
+    assert caught.value.count == 5
+    vast = _held_fraction(_CountedInt(-(10**400)), _CountedInt(3))
+    assert not fmt.is_writable(vast)
+    assert _ASKED == []
+
+
+_PURE = "_int" in Decimal.__dict__
+
+
+def _held_decimal(sign: object, digits: object, exponent: object) -> Decimal:
+    value = Decimal(1)
+    Decimal.__dict__["_sign"].__set__(value, sign)
+    Decimal.__dict__["_int"].__set__(value, digits)
+    Decimal.__dict__["_exp"].__set__(value, exponent)
+    return value
+
+
+@pytest.mark.skipif(not _PURE, reason="the decimal built in C holds no slots of Python's")
+def test_a_decimal_whose_slots_hold_lying_parts_is_written_by_their_values() -> None:
+    # Run by ``tests/pure_decimal.py``, with the ``decimal`` written in Python.
+    _ASKED.clear()
+    value = _held_decimal(_CountedInt(1), _CountedStr("15"), _CountedInt(-1))
+    assert DecimalFormat.STANDARD.write(value) == "-1.5"
+    assert DecimalFormat.STANDARD.is_writable(value)
+    assert (
+        DecimalFormat(refuse_exponent=True).write(_held_decimal(0, "15", _CountedInt(3))) == "15000"
+    )
+    assert (
+        DecimalFormat.STANDARD.write(_held_decimal(0, _CountedStr("0"), _CountedInt(-9))) == "0e-9"
+    )
+    assert ComplexFormat.STANDARD.write_value(value, value) == "-1.5-1.5i"
+    assert DecimalWriter(max_fraction_digits=0).write(value) == "-2"
+    assert DecimalFormat(max=value).try_read("-1") is None
+    infinity = _held_decimal(_CountedInt(1), _CountedStr("0"), _CountedStr("F"))
+    assert not DecimalFormat.STANDARD.is_writable(infinity)
+    assert _ASKED == []
 
 
 class _LookupDecimal(Decimal):
