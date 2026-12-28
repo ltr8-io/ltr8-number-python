@@ -1,12 +1,11 @@
 """Exact arithmetic, held to ``Fraction``, and its rounding, held to the host's where it has one."""
 
-import math
 import random
 import struct
 from decimal import Decimal
 from fractions import Fraction
 
-from ltr8.number import NumberGrammar, NumberParser
+from ltr8.number import FloatFormat
 from ltr8.number._exact import (
     Exact,
     compare,
@@ -17,7 +16,10 @@ from ltr8.number._exact import (
     quotient,
 )
 
-WIDE = NumberParser(NumberGrammar(allow_separators=True, max_length=1_024))
+WIDE = FloatFormat(allow_special_values=True, allow_separators=True, max_length=1_024)
+WIDE32 = FloatFormat(
+    width="binary32", allow_special_values=True, allow_separators=True, max_length=1_024
+)
 
 
 def _fraction(value: Exact) -> Fraction:
@@ -95,10 +97,11 @@ def test_rounds_to_a_binary64_as_the_host_does() -> None:
         digits = f"{chosen.getrandbits(chosen.choice([8, 53, 54, 55, 120])):x}"
         text = f"0x{digits}.{chosen.getrandbits(20):x}p{chosen.randint(-1_200, 1_030)}"
         try:
-            host = float.fromhex(text)
+            host: float | None = float.fromhex(text)
         except OverflowError:
-            host = math.inf
-        assert WIDE.parse_hex_float(text) == host, text
+            # A hexadecimal float that rounds to an infinity is refused, REFUSE_OVERFLOW.
+            host = None
+        assert WIDE.try_read_hex_float(text) == host, text
 
 
 def _binary32(bits: int) -> Fraction:
@@ -119,16 +122,16 @@ def test_rounds_to_a_binary32_once() -> None:
             number = halfway * 2**400 + twist
             assert number.denominator == 1
             text = f"0x{number.numerator:x}p-400"
-            assert Fraction(WIDE.parse_hex_float32(text)) == expected, (bits, twist)
+            assert Fraction(WIDE32.read_hex_float(text)) == expected, (bits, twist)
             unscaled = number.numerator * 5**400
             value = (unscaled, -400, -400)
             assert Fraction(nearest_float(value, 24, -149, 128)) == expected, (bits, twist)
 
 
 def test_rounds_a_binary32_where_two_roundings_give_another() -> None:
-    parser = NumberParser()
+    fmt = FloatFormat(width="binary32")
     text = "1.0000000596046447753906251"
     (twice,) = struct.unpack("f", struct.pack("f", float(text)))
     assert twice == 1.0
-    assert parser.parse_float32(text) == 1.0 + 2**-23
-    assert parser.parse_hex_float32("0x1.000001000000001p0") == 1.0 + 2**-23
+    assert fmt.read(text) == 1.0 + 2**-23
+    assert fmt.read_hex_float("0x1.000001000000001p0") == 1.0 + 2**-23

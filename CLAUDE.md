@@ -5,12 +5,16 @@ A Python library, `ltr8.number`. It depends on nothing. Every module but `__init
 | File | What it holds |
 |---|---|
 | `_patterns.py` | The grammar of each format, as two regular expressions: one of a whole text, and one of the longest prefix that a text of the format may begin with |
-| `_grammar.py` | `NumberGrammar`: its options, the length of a text, the refusal of its form, and the reads to a form |
+| `_grammar.py` | `NumberGrammar`: its options, the length of a text, the bounds on digits, the refusal of its form, and the reads to a form |
 | `_forms.py` | The forms and their values, `Complex`, and the one way to an exact `Decimal` |
-| `_parser.py` | `NumberParser`: its options, and the reads to a value |
-| `_bounds.py` | The bounds and the step |
+| `_base.py` | What the formats share: the grammar's options, the two refusals, the quiet reads and the write rule |
+| `_integer_format.py`, `_decimal_format.py`, `_float_format.py`, `_rational_format.py`, `_complex_format.py` | Each format: its own options, its reads and its writes |
+| `_values.py`, `_spell.py` | A matched number's value, and the spelling of each value a format writes |
+| `_bounds.py` | The bounds, the step and an integer's size |
 | `_exact.py` | Arithmetic on an exact value, in integers alone, and its rounding to a float |
-| `_errors.py`, `_format.py` | The refusals, and a float's text |
+| `_fault.py`, `_errors.py` | Why a text or a value is refused, as plain data, and the library's refusals |
+| `_writer.py`, `_format.py` | `DecimalWriter`, and `format_float` |
+| `_kind.py` | A type told by the object's own type |
 
 **The port judges a text by its own grammar, and by no parser of Python's.** `int`, `float` and
 `Decimal` each admit what the grammar does not: space around a number, the digits of every script,
@@ -133,11 +137,13 @@ agreed it. `pyproject.toml` holds the next development version, `1.0.1.dev0`, an
 
 Each is easy to break silently; the test that holds it is named.
 
-- **Every case of the suite is asked, and passes**: 8,002 at the pin, of which 779 are skipped, the
-  cases of the capability `octets`, and 7,223 run, with the count of each format asserted
-  (`test_conformance_suite.py`). Each is asked of the read that raises, of the one
-  that answers None, and of a range of a larger text. A bound is given as a `Decimal`, and again as
-  an `int` where it is one. A case is never changed to fit the port.
+- **Every case of the suite is asked, and passes but those listed**: 8,002 at the pin, of which 779
+  are skipped, the cases of the capability `octets`, and 7,223 run, with the count of each format
+  asserted (`test_conformance_suite.py`). Each is asked of the read that raises, of the one that
+  answers None, and of a range of a larger text. A bound is given as a `Decimal`, and again as an
+  `int` where it is one. The 576 cases `tests/changed.py` lists are of rules the hub changed after
+  the pin, each named with its rule, and are held to fail; one listed that passes fails the test.
+  A case is never changed to fit the port.
 - **A length is a count of code points** (`test_length.py`): at the limit, one under and one over,
   for a character of each width and a lone surrogate, and a range of a larger text.
 - **A refusal holds nothing of the text**
@@ -181,18 +187,32 @@ Each is easy to break silently; the test that holds it is named.
   `float` rounds a second time.
 - **Every type hint of a public class and function resolves**
   (`test_surface.py::test_every_type_hint_resolves`). `__init__.py` names each class as of
-  `ltr8.number`, and what reads the hints of a class looks for their names there. So `_errors.py`,
-  `_forms.py`, `_grammar.py` and `_parser.py` have no `from __future__ import annotations`, which
-  would leave a hint as a name.
+  `ltr8.number`, the formats' `ReadRefusal` and `WriteRefusal` among them, and what reads the hints
+  of a class looks for their names there
+  (`test_surface.py::test_every_public_class_names_the_package_and_is_found_by_its_name`). So no
+  module of a public hint has `from __future__ import annotations`, which would leave a hint as a
+  name.
+- **A write is judged by the read of the text it would write**, with the same reason, index,
+  constraint and figures, and what it writes reads back to the value
+  (`test_formats.py::test_a_write_reads_back_and_refuses_where_the_read_of_its_text_does`). A text
+  past the length is counted and not built.
+- **A quiet read and a check raise nothing in the library and call no refusal**
+  (`test_formats.py::test_a_quiet_read_and_the_check_call_no_refusal_and_make_no_exception`). A
+  judgement answers a value or a `Fault`, and only a raising read makes an exception of one.
+- **A type is told by `issubclass(type(x), ...)`, through `_kind.is_a`, and never by `isinstance`**,
+  which an object's `__class__` can lie to; and a value of a subclass is read by the built-in type's
+  own methods: `int.__index__`, `str.__str__`, `str.__getitem__`, `Decimal.as_tuple`,
+  `float.__float__`, the class's own descriptors of `Fraction` and `Complex`
+  (`test_pretenders.py`, `test_str_subclass.py`).
 - **Equal forms answer alike, and a form shows each field that it has** (`test_values.py`). A form
   holds the parts written and no limit of its grammar, so one text is one form whatever grammar
   read it.
-- **A form answers as the parser of its grammar does.** `exact_decimal` is the one way to a
+- **A form answers as a format of its grammar does.** `exact_decimal` is the one way to a
   `Decimal`, for a read, a form and each part of a complex number. It holds a value that is not
   zero to decimal128's exponents, -6,176 to 6,144, for the power of ten of its leading digit, as the
   limit `EXPONENT`, before it is built, and judges nothing of the digits written out
   (`test_values.py`). So a form is made by a grammar alone, and a type checker refuses the call too.
-  `parse_int` alone keeps `max_length` on the digits written out.
+  `IntegerFormat` alone keeps `max_length` on the digits written out.
 - **A `Decimal` that is zero has no sign, no exponent above 0 and none below -6,176**
   (`test_values.py`).
 - **No attribute of a refusal holds the text.** Its traceback does, as any exception's, until a
@@ -210,16 +230,32 @@ Each is easy to break silently; the test that holds it is named.
 These are this port's own choices, in Python's idiom.
 
 - The value is the host's: `int`, `float`, `decimal.Decimal`, `fractions.Fraction`. `Complex` is our
-  own, since Python's `complex` is of two floats.
+  own, since Python's `complex` is of two floats. A `Fraction` holds its terms reduced, so a
+  rational's `read_value` hands the terms as written and `write_value` writes those it is given;
+  `write` of a `Fraction` writes its own.
+- A binary32 is a `float`, of the format's `width`, since Python has no type of one. A `float` no
+  binary32 holds is refused by `unwritable`, `WIDTH`.
+- `read_int64` and `read_uint64` are kept beside `size`: the suite asks `int64` and `uint64` of the
+  limit `RANGE`, which a size, a constraint, does not give.
 - A text is a `str`, and an index and `pos` count code points. Bytes are a `TypeError`.
 - The reasons are the suite's strings, and a constraint is its option's name in upper case, as in
   ltr8-iregex's Python port.
 - The text of a read is passed by its place alone, so its name is no promise. `pos` and `endpos` are
   passed by place or by name. The value of `format_float` goes by its place too.
-- `try_` answers None, for every read, and only for a refusal: a wrong type still raises.
+- `try_` answers None, for every read, and only for a refusal: a wrong type still raises. A quiet
+  read builds no refusal and raises nothing within.
+- `DecimalWriter`'s longest text, 2\*\*29 - 24 code points, is the fixed limit the hub states, the
+  same on every host; past it is a plain `ValueError`, built from the value's figures alone.
 - `is_valid` is of a `number` alone. For another form, `try_` answers it.
 - A form is not told apart by a field, since `match` and `isinstance` do it, and a type checker
   follows them.
 - `SpecialValueForm` has no `to_decimal`, so a type checker has the caller settle it first. No form
   reads a decimal on to an `int`: `int(form.to_decimal())` would drop a fraction, which the caller
   has to mean.
+
+## Provenance
+
+The formats were written from the hub's `docs/surface.md`, `docs/differences.md` and
+`conformance/cases/README.md`, and judged by the hub's suite at its `main`. The Java and the
+TypeScript ports' formats, on their `main`, were read for the methods each format has, `read_value`
+of a rational and a complex number alone, and for the list of cases changed since the pin.

@@ -15,24 +15,27 @@ from ltr8.number import (
     BasedIntegerForm,
     Complex,
     ComplexForm,
+    DecimalFormat,
     FloatForm,
     IntegerForm,
+    IntegerFormat,
     NumberConstraintError,
     NumberGrammar,
     NumberLimitError,
-    NumberParser,
     NumberSyntaxError,
     RationalForm,
     SpecialValueForm,
 )
 
-WIDE = NumberGrammar(
-    allow_plus_sign=True,
-    allow_leading_point=True,
-    allow_separators=True,
-    allow_radix_prefixes=True,
-    allow_special_values=True,
-)
+SWITCHES: dict[str, Any] = {
+    "allow_plus_sign": True,
+    "allow_leading_point": True,
+    "allow_separators": True,
+    "allow_radix_prefixes": True,
+    "allow_special_values": True,
+}
+WIDE = NumberGrammar(**SWITCHES)
+WIDE_DECIMAL = DecimalFormat(**SWITCHES)
 
 
 def _decimal_of(text: str, grammar: NumberGrammar = WIDE) -> Decimal:
@@ -71,7 +74,7 @@ def _same(decimal: Decimal, unscaled: int, exponent: int) -> bool:
 )
 def test_an_exact_decimal_is_as_written(text: str, unscaled: int, exponent: int) -> None:
     assert _same(_decimal_of(text), unscaled, exponent)
-    assert _same(NumberParser(WIDE).parse_decimal(text), unscaled, exponent)
+    assert _same(WIDE_DECIMAL.read(text), unscaled, exponent)
 
 
 @pytest.mark.parametrize(
@@ -90,7 +93,7 @@ def test_an_exact_decimal_is_as_written(text: str, unscaled: int, exponent: int)
     ],
 )
 def test_an_exact_decimal_is_held_to_decimal128s_exponent(text: str) -> None:
-    for read in (_decimal_of, NumberParser(WIDE).parse_decimal):
+    for read in (_decimal_of, WIDE_DECIMAL.read):
         with pytest.raises(NumberLimitError) as caught:
             read(text)
         assert caught.value.limit == "EXPONENT"
@@ -129,40 +132,37 @@ def test_an_exact_decimal_is_read_within_decimal128s_exponent(
     text: str, unscaled: int, exponent: int
 ) -> None:
     assert _same(_decimal_of(text), unscaled, exponent)
-    assert _same(NumberParser(WIDE).parse_decimal(text), unscaled, exponent)
+    assert _same(WIDE_DECIMAL.read(text), unscaled, exponent)
     # The limit on the text does not move it.
     assert _same(_decimal_of(text, NumberGrammar(allow_leading_point=True)), unscaled, exponent)
 
 
 def test_an_integer_keeps_its_limit_on_its_digits() -> None:
-    parser = NumberParser(allow_integral_decimals=True)
-    assert parser.parse_int("1e127") == 10**127
+    fmt = IntegerFormat(allow_integral_decimals=True)
+    assert fmt.read("1e127") == 10**127
     for text in ("1e128", "1e6145", "1e700000000"):
         with pytest.raises(NumberConstraintError) as caught:
-            parser.parse_int(text)
+            fmt.read(text)
         assert caught.value.constraint == "MAX_LENGTH"
-    assert (
-        NumberParser(NumberGrammar(max_length=12), allow_integral_decimals=True).parse_int("1e11")
-        == 10**11
-    )
+    assert IntegerFormat(max_length=12, allow_integral_decimals=True).read("1e11") == 10**11
 
 
 def test_a_far_exponent_costs_no_more_than_a_near_one() -> None:
     # A value built from 1e1000000000 would have a billion places written out; none is made.
-    parser = NumberParser(WIDE)
     began = time.perf_counter()
     for _ in range(2_000):
         for text in ("1e1000000000", "1e-1000000000", "1e" + "9" * 500, "0e-" + "9" * 500):
             with contextlib.suppress(NumberConstraintError, NumberLimitError):
-                parser.parse_decimal(text)
+                WIDE_DECIMAL.read(text)
     assert time.perf_counter() - began < 2.0
 
 
 def test_an_exact_decimal_is_written_as_text_that_reads_back() -> None:
-    parser = NumberParser(NumberGrammar(max_length=1_024))
+    fmt = DecimalFormat(max_length=1_024)
     for text in ("1.50", "1e3", "1e-7", "123e-10", "12345e20", "0.00", "-1e1023", "1e-1023", "0e3"):
-        value = parser.parse_decimal(text)
-        assert parser.parse_decimal(str(value)).as_tuple() == value.as_tuple()
+        value = fmt.read(text)
+        assert fmt.read(str(value)).as_tuple() == value.as_tuple()
+        assert fmt.read(fmt.write(value)).as_tuple() == value.as_tuple()
 
 
 @pytest.mark.parametrize(
@@ -332,5 +332,5 @@ def test_a_type_checker_refuses_to_make_a_form() -> None:
 )
 def test_the_form_is_judged_before_the_exponent(text: str, index: int, reason: str) -> None:
     with pytest.raises(NumberSyntaxError) as caught:
-        NumberParser().parse_decimal(text)
+        DecimalFormat.STANDARD.read(text)
     assert (caught.value.reason, caught.value.index) == (reason, index)

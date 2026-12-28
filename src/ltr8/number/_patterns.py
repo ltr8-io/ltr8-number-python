@@ -6,6 +6,8 @@ any text that some text of the format begins with, and where it ends is a refusa
 character settles every choice in them, and a run of digits is possessive, so ``re`` never goes
 back over one. Were it not, ``re`` would hold over 60 bytes for each separator in the run, and a
 scan has no limit on a text's length.
+
+The bounds on digits are no part of these: they are judged over what ``opening`` matches.
 """
 
 from __future__ import annotations
@@ -16,13 +18,15 @@ from typing import NamedTuple
 
 
 class Switches(NamedTuple):
-    """The five switches of a grammar, in the order of ``NumberGrammar``'s options."""
+    """The seven switches of a grammar, in the order of ``NumberGrammar``'s options."""
 
     plus_sign: bool
     leading_point: bool
     separators: bool
     radix_prefixes: bool
     special_values: bool
+    leading_zeros: bool = False
+    refuse_exponent: bool = False
 
 
 class Format(NamedTuple):
@@ -51,19 +55,29 @@ class _Pieces:
         self._separator = "_?" if switches.separators else ""
         self.sign = "[-+]" if switches.plus_sign else "-"
         self.digits = self.run(_DIGIT)
-        self.natural = f"(?:0|{self.run(_DIGIT, first='[1-9]')})"
+        if switches.leading_zeros:
+            # Any run of digits, read in decimal.
+            self.natural = f"(?:{self.digits})"
+            opening_natural = self.opening_run(_DIGIT)
+        else:
+            self.natural = f"(?:0|{self.run(_DIGIT, first='[1-9]')})"
+            opening_natural = f"0|{self.opening_run(_DIGIT, first='[1-9]')}"
         self.magnitude = rf"{self.natural}(?:\.{self.digits})?"
         opening_fraction = rf"\.(?:{self.opening_run(_DIGIT)})?"
-        opening_natural = f"0|{self.opening_run(_DIGIT, first='[1-9]')}"
         leading = ""
         if switches.leading_point:
             self.magnitude = rf"(?:{self.magnitude}|\.{self.digits})"
             leading = f"|{opening_fraction}"
-        self.magnitude += f"(?:[eE][-+]?{self.digits})?"
+        self.exponent = ""
+        opening_exponent = ""
+        if not switches.refuse_exponent:
+            self.exponent = f"(?:[eE][-+]?{self.digits})?"
+            opening_exponent = f"(?:(?<={_DIGIT})[eE][-+]?(?:{self.opening_run(_DIGIT)})?)?"
+        self.magnitude += self.exponent
         self.opening_natural = f"(?:{opening_natural})"
         self.opening_magnitude = (
             f"(?:(?:{opening_natural})(?:(?<={_DIGIT}){opening_fraction})?{leading})"
-            f"(?:(?<={_DIGIT})[eE][-+]?(?:{self.opening_run(_DIGIT)})?)?"
+            f"{opening_exponent}"
         )
 
     def run(self, digit: str, first: str | None = None) -> str:
@@ -107,10 +121,12 @@ def number_format(switches: Switches) -> Format:
     integer = f"(?P<integer>{pieces.natural})"
     if switches.leading_point:
         integer = rf"(?=\.?{_DIGIT}){integer}?"
+    exponent = f"(?P<exponent>{_NOTHING})?(?P<exponent_sign>{_NOTHING})?"
+    if not switches.refuse_exponent:
+        exponent = f"(?:[eE](?P<exponent_sign>[-+])?(?P<exponent>{pieces.digits}))?"
     whole = (
         f"(?P<sign>{pieces.sign})?(?:"
-        rf"{integer}(?:\.(?P<fraction>{pieces.digits}))?"
-        f"(?:[eE](?P<exponent_sign>[-+])?(?P<exponent>{pieces.digits}))?"
+        rf"{integer}(?:\.(?P<fraction>{pieces.digits}))?{exponent}"
         f"|{'|'.join(based)}|(?P<infinity>{infinity}))|(?P<nan>{nan})"
     )
     return Format(
@@ -125,16 +141,34 @@ def _opening_word(word: str) -> str:
 
 
 @cache
+def special_value(plus_sign: bool) -> re.Pattern[str]:
+    """
+    A special value whole, as ``number`` reads one with ``allow_special_values``: its groups are
+    ``nan`` and ``infinity``.
+    """
+    sign = "[-+]" if plus_sign else "-"
+    return re.compile(rf"(?P<nan>\.nan)|{sign}?(?P<infinity>\.inf(?:inity)?)")
+
+
+@cache
 def rational_format(switches: Switches) -> Format:
-    """``rational``, whose groups are ``sign``, ``numerator`` and ``denominator``."""
+    """
+    ``rational``, whose groups are ``sign``, ``numerator`` and ``denominator``. With leading zeros
+    the denominator is any run of digits, and one of zeros alone is refused by the grammar's reader.
+    """
     pieces = _Pieces(switches)
+    if switches.leading_zeros:
+        denominator = pieces.digits
+        opening_denominator = pieces.opening_run(_DIGIT)
+    else:
+        denominator = pieces.run(_DIGIT, first="[1-9]")
+        opening_denominator = pieces.opening_run(_DIGIT, first="[1-9]")
     whole = (
-        f"(?P<sign>{pieces.sign})?(?P<numerator>{pieces.natural})"
-        f"/(?P<denominator>{pieces.run(_DIGIT, first='[1-9]')})"
+        f"(?P<sign>{pieces.sign})?(?P<numerator>{pieces.natural})/(?P<denominator>{denominator})"
     )
     opening = (
         f"(?:{pieces.sign})?(?:{pieces.opening_natural}"
-        f"(?:(?<={_DIGIT})/(?:{pieces.opening_run(_DIGIT, first='[1-9]')})?)?)?"
+        f"(?:(?<={_DIGIT})/(?:{opening_denominator})?)?)?"
     )
     return Format(re.compile(whole), re.compile(opening))
 
@@ -142,13 +176,13 @@ def rational_format(switches: Switches) -> Format:
 @cache
 def complex_format(switches: Switches) -> Format:
     """
-    ``complex``, whose groups are ``sign`` and ``first``, and ``second_sign`` and ``second`` where
-    it has two parts.
+    ``complex``, whose groups are ``sign`` and ``first``; ``second_sign`` and ``second`` where it
+    has two parts; and ``unit`` where it is an imaginary part alone. A real part alone has neither.
     """
     pieces = _Pieces(switches)
     whole = (
         f"(?P<sign>{pieces.sign})?(?P<first>{pieces.magnitude})"
-        f"(?:(?P<second_sign>[-+])(?P<second>{pieces.magnitude}))?[ij]"
+        f"(?:(?P<second_sign>[-+])(?P<second>{pieces.magnitude})[ij]|(?P<unit>[ij]))?"
     )
     opening = (
         f"(?:{pieces.sign})?(?:{pieces.opening_magnitude}"
@@ -161,9 +195,10 @@ def complex_format(switches: Switches) -> Format:
 def hex_float_format(switches: Switches) -> Format:
     """
     ``hex-float``, whose groups are ``sign``, ``integer``, ``fraction``, ``exponent_sign`` and
-    ``exponent``.
+    ``exponent``. Neither leading zeros nor ``refuse_exponent`` changes it: its digits took leading
+    zeros already, and its binary exponent is no decimal one.
     """
-    pieces = _Pieces(switches)
+    pieces = _Pieces(switches._replace(leading_zeros=False, refuse_exponent=False))
     whole = (
         rf"(?P<sign>{pieces.sign})?0x(?=\.?{_HEX})(?P<integer>{pieces.run(_HEX)})?"
         rf"(?:\.(?P<fraction>{pieces.run(_HEX)}))?"

@@ -12,12 +12,21 @@ from typing import Any
 
 import pytest
 
-from ltr8.number import NumberGrammar, NumberParser
+from ltr8.number import DecimalFormat, FloatFormat, IntegerFormat, NumberGrammar
 
 GRAMMAR = NumberGrammar(
     allow_radix_prefixes=True, allow_separators=True, allow_leading_point=True, max_length=1_024
 )
-PARSER = NumberParser(GRAMMAR)
+OPTIONS: dict[str, Any] = {
+    "allow_radix_prefixes": True,
+    "allow_separators": True,
+    "allow_leading_point": True,
+    "max_length": 1_024,
+}
+INTEGER = IntegerFormat(**OPTIONS)
+DECIMAL = DecimalFormat(**OPTIONS)
+FLOAT = FloatFormat(allow_special_values=True, **OPTIONS)
+FLOAT32 = FloatFormat(width="binary32", **OPTIONS)
 ZEROS = 1_000
 # The memory of the list that keeps the integers, and a little more.
 LIMIT = 24 * 1024
@@ -49,11 +58,11 @@ HEX_FLOATS = [
     "0x" + "0_" * 8 + ZERO + "p0",
 ]
 READS: dict[str, Callable[[str], Any]] = {
-    "parse_int": PARSER.parse_int,
-    "parse_int64": PARSER.parse_int64,
-    "parse_float": PARSER.parse_float,
-    "parse_float32": PARSER.parse_float32,
-    "parse_decimal": PARSER.parse_decimal,
+    "IntegerFormat.read": INTEGER.read,
+    "IntegerFormat.read_int64": INTEGER.read_int64,
+    "FloatFormat.read": FLOAT.read,
+    "FloatFormat.read, binary32": FLOAT32.read,
+    "DecimalFormat.read": DECIMAL.read,
     "the form, to a float": lambda text: GRAMMAR.parse(text).to_float(),
     "the form, to a decimal": lambda text: GRAMMAR.parse(text).to_decimal(),  # type: ignore[union-attr]
 }
@@ -70,11 +79,11 @@ def test_a_read_of_zero_digits_holds_nothing_for_the_integers_a_program_keeps(
 
 
 @pytest.mark.parametrize("text", HEX_FLOATS, ids=lambda text: text[:4] + text[-5:])
-@pytest.mark.parametrize("name", ["parse_hex_float", "parse_hex_float32"])
+@pytest.mark.parametrize("name", ["binary64", "binary32"])
 def test_a_read_of_a_hexadecimal_float_of_zero_digits_holds_nothing_either(
     name: str, text: str
 ) -> None:
-    read = getattr(PARSER, name)
+    read = (FLOAT if name == "binary64" else FLOAT32).read_hex_float
     read(text)
     assert _held(lambda: read(text)) < LIMIT, (name, text[:4], text[-5:])
 
@@ -89,8 +98,8 @@ DECIMALS = [
     "9" + "0" * 700 + "." + "0" * 300,
 ]
 DECIMAL_READS: dict[str, Callable[[str], Any]] = {
-    "parse_float": PARSER.parse_float,
-    "parse_decimal": PARSER.parse_decimal,
+    "FloatFormat.read": FLOAT.read,
+    "DecimalFormat.read": DECIMAL.read,
     "the form, to a float": lambda text: GRAMMAR.parse(text).to_float(),
 }
 # ``to_decimal`` of the form of ``1`` and zeros, ``to_fraction`` and the bounds divide and subtract
@@ -107,7 +116,7 @@ def test_a_read_of_decimal_digits_that_are_zeros_holds_nothing_either(name: str,
 
 @pytest.mark.parametrize("text", ["1" + "0" * 1_023, "7" + "0" * 600, "-9" + "0" * 1_000])
 def test_a_read_of_an_integer_of_decimal_digits_that_are_zeros_holds_nothing(text: str) -> None:
-    assert _held(lambda: PARSER.parse_int(text)) < LIMIT
+    assert _held(lambda: INTEGER.read(text)) < LIMIT
 
 
 def test_a_scan_of_a_long_run_of_zeros_makes_no_integer() -> None:

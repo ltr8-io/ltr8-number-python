@@ -7,11 +7,11 @@ from typing import Any
 
 import pytest
 
-from ltr8.number import NumberGrammar, NumberParser, format_float
+from ltr8.number import FloatFormat, format_float
 
 
 def test_writes_a_finite_float_that_rfc_8259_reads() -> None:
-    parser = NumberParser()
+    fmt = FloatFormat.STANDARD
     chosen = random.Random(5)
     values = [0.0, -0.0, 1.0, 0.1, 1e16, 1e-5, 5e-324, 1.7976931348623157e308, 2.0**53]
     while len(values) < 5_000:
@@ -19,20 +19,23 @@ def test_writes_a_finite_float_that_rfc_8259_reads() -> None:
         if math.isfinite(value):
             values.append(value)
     for value in values:
-        read = parser.parse_float(format_float(value))
+        read = fmt.read(format_float(value))
         assert struct.pack("d", read) == struct.pack("d", value)
 
 
 def test_writes_the_special_values() -> None:
-    parser = NumberParser(NumberGrammar(allow_special_values=True, allow_plus_sign=True))
+    fmt = FloatFormat(allow_special_values=True)
     assert [format_float(value) for value in (math.nan, math.inf, -math.inf)] == [
         ".nan",
-        "+.inf",
+        ".inf",
         "-.inf",
     ]
-    assert parser.parse_float(format_float(math.inf)) == math.inf
-    assert parser.parse_float(format_float(-math.inf)) == -math.inf
-    assert math.isnan(parser.parse_float(format_float(-math.nan)))
+    assert fmt.read(format_float(math.inf)) == math.inf
+    assert fmt.read(format_float(-math.inf)) == -math.inf
+    assert math.isnan(fmt.read(format_float(-math.nan)))
+    # As the float format writes each.
+    for value in (math.nan, -math.nan, math.inf, -math.inf):
+        assert format_float(value) == fmt.write(value)
 
 
 def test_writes_a_subclass_as_a_float() -> None:

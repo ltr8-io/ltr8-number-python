@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Literal, Never, TypeAlias, TypeVar
 
 from ._errors import NumberConstraintError, NumberLimitError
 from ._exact import based_to_int, digits_to_int, int_to_decimal, make_decimal
+from ._fault import Fault, length_error, limit_error
 
 Sign: TypeAlias = Literal["+", "-"]
 Radix: TypeAlias = Literal[16, 8, 2]
@@ -61,33 +62,28 @@ def exponent_of(sign: str | None, digits: str | None) -> int:
 LEAST_EXPONENT = -6_176
 GREATEST_EXPONENT = 6_144
 _LEAST_EXPONENT_MAGNITUDE = -LEAST_EXPONENT
+ZERO = make_decimal(False, "0", 0)
 
 
 def exponent_refusal(power: int) -> NumberLimitError:
     """The refusal of a leading digit's power of ten, whose bound is the side it passed."""
-    return NumberLimitError(
-        "the exponent of the value is outside the range of decimal128,"
-        f" {LEAST_EXPONENT} to {GREATEST_EXPONENT}",
-        "EXPONENT",
-        LEAST_EXPONENT if power < LEAST_EXPONENT else GREATEST_EXPONENT,
-        None,
-    )
+    return limit_error("EXPONENT", exponent_bound(power), None)
+
+
+def exponent_bound(power: int) -> int:
+    return LEAST_EXPONENT if power < LEAST_EXPONENT else GREATEST_EXPONENT
 
 
 def digits_refusal(max_length: int) -> NumberConstraintError:
-    return NumberConstraintError(
-        f"the value has more than {max_length} digits when it is written out with no exponent",
-        "MAX_LENGTH",
-        max_length,
-    )
+    return length_error("MAX_LENGTH", None, max_length)
 
 
-def exact_decimal(
+def decimal_of(
     sign: str | None, integer: str | None, fraction: str | None, exponent: int
-) -> Decimal:
+) -> Decimal | Fault:
     """
     The decimal that those parts write: its digits and its places as written. One whose leading
-    digit's power of ten is outside decimal128's is refused before it is built.
+    digit's power of ten is outside decimal128's is refused, as a fault, before it is built.
     """
     digits = unseparated(f"{integer or ''}{fraction or ''}").lstrip("0")
     places = len(unseparated(fraction or "")) - exponent
@@ -98,8 +94,30 @@ def exact_decimal(
     # The digits are at most the text's, so the sum is of the digits and the exponent alone.
     power = len(digits) - 1 - places
     if not LEAST_EXPONENT <= power <= GREATEST_EXPONENT:
-        raise exponent_refusal(power)
+        return Fault("LIMIT", "EXPONENT", None, None, exponent_bound(power))
     return make_decimal(sign == "-", digits, -places)
+
+
+def exact_decimal(
+    sign: str | None, integer: str | None, fraction: str | None, exponent: int
+) -> Decimal:
+    """As ``decimal_of``, raising the limit's refusal."""
+    found = decimal_of(sign, integer, fraction, exponent)
+    if isinstance(found, Fault):
+        raise limit_error("EXPONENT", found.bound, None)  # type: ignore[arg-type]
+    return found
+
+
+def part_of(sign: str | None, magnitude: str | None) -> Decimal | Fault:
+    """The decimal of a part of a complex number as written, and 0 of one not written."""
+    if magnitude is None:
+        return ZERO
+    digits, _, exponent = magnitude.lower().partition("e")
+    integer, _, fraction = digits.partition(".")
+    exponent_sign = exponent[:1] if exponent[:1] in ("+", "-") else None
+    return decimal_of(
+        sign, integer, fraction, exponent_of(exponent_sign, exponent.lstrip("+-") or "0")
+    )
 
 
 @dataclass(frozen=True, slots=True, init=False, match_args=False)
@@ -201,7 +219,7 @@ class FloatForm(_Form):
 
     def to_decimal(self) -> Decimal:
         """
-        The exact value, with its places as written: what ``NumberParser.parse_decimal`` answers.
+        The exact value, with its places as written: what ``DecimalFormat.read`` answers.
 
         Raises:
             NumberLimitError: ``'EXPONENT'``, where the power of ten of its leading digit is
@@ -289,41 +307,70 @@ class Complex:
 @dataclass(frozen=True, slots=True, init=False, match_args=False)
 class ComplexForm(_Form):
     """
-    A complex number, such as ``3-4.5i`` or ``2j``.
+    A complex number: a real and an imaginary part, ``3-4.5i``; an imaginary part alone, ``2j``;
+    or a real part alone, ``42``, a complex number whose imaginary part is zero.
 
     Attributes:
         real_sign: The real part's sign, where one is written.
         real: The real part, where there is one, its point, its exponent and its separators as
             written.
         imag_sign: The imaginary part's sign, where one is written. It always is after a real part.
-        imag: The imaginary part, as ``real`` is, without its ``i`` or ``j``.
+        imag: The imaginary part, where there is one, as ``real`` is, without its ``i`` or ``j``.
     """
 
     real_sign: Sign | None
     real: str | None
     imag_sign: Sign | None
-    imag: str
+    imag: str | None
 
     def to_complex(self) -> Complex:
         """
-        The exact value, each part as ``NumberParser.parse_decimal`` would read it, and 0 for a real
-        part that is not written.
+        The exact value, each part as ``DecimalFormat`` reads it, and 0 for a part that is not
+        written.
 
         Raises:
             NumberLimitError: ``'EXPONENT'``, where the power of ten of either part's leading
                 digit is outside decimal128's, -6,176 to 6,144.
         """
-        return Complex(
-            self._part(self.real_sign, self.real or "0"), self._part(self.imag_sign, self.imag)
-        )
+        found = complex_of(self.real_sign, self.real, self.imag_sign, self.imag)
+        if isinstance(found, Fault):
+            raise limit_error("EXPONENT", found.bound, None)  # type: ignore[arg-type]
+        return found
 
-    def _part(self, sign: str | None, magnitude: str) -> Decimal:
-        digits, _, exponent = magnitude.lower().partition("e")
-        integer, _, fraction = digits.partition(".")
-        exponent_sign = exponent[:1] if exponent[:1] in ("+", "-") else None
-        return exact_decimal(
-            sign,
-            integer,
-            fraction,
-            exponent_of(exponent_sign, exponent.lstrip("+-") or "0"),
-        )
+
+def complex_of(
+    real_sign: str | None, real: str | None, imag_sign: str | None, imag: str | None
+) -> Complex | Fault:
+    """The complex number of the parts as written, or the fault of the first past the limit."""
+    real_part = part_of(real_sign, real)
+    if isinstance(real_part, Fault):
+        return real_part
+    imag_part = part_of(imag_sign, imag)
+    if isinstance(imag_part, Fault):
+        return imag_part
+    return Complex(real_part, imag_part)
+
+
+def _equal(self: object, other: object) -> bool:
+    """Equal where the other is of the same type, by its real type, and alike in every part."""
+    if type(other) is not type(self):
+        return NotImplemented  # type: ignore[no-any-return]
+    names: tuple[str, ...] = type(self).__slots__  # type: ignore[attr-defined]
+    mine = tuple(getattr(self, name) for name in names)
+    theirs = tuple(getattr(other, name) for name in names)
+    return bool(mine == theirs)
+
+
+# The dataclass's own ``__eq__`` asks ``other.__class__``, which an object can claim falsely. Each
+# keeps the hash the dataclass made.
+for _kind in (
+    IntegerForm,
+    BasedIntegerForm,
+    FloatForm,
+    SpecialValueForm,
+    RationalForm,
+    Complex,
+    ComplexForm,
+):
+    _kind.__eq__ = _equal  # type: ignore[method-assign]
+del _kind

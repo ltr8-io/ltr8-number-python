@@ -9,9 +9,10 @@ holds a decimal, whose two exponents are the same, and a hexadecimal float, whos
 from __future__ import annotations
 
 import math
+import struct
 import sys
 from decimal import Decimal
-from typing import TypeAlias
+from typing import NamedTuple, TypeAlias
 
 Exact: TypeAlias = tuple[int, int, int]
 
@@ -179,3 +180,90 @@ def _in_units(number: int, divisor: int, shift: int) -> tuple[int, int, int]:
     else:
         divisor <<= -shift
     return *divmod(number, divisor), divisor
+
+
+def digit_count(number: int) -> int:
+    """
+    The decimal digits of an integer that is not negative, counted from its bits and a power of
+    ten or two, and never by writing them out.
+    """
+    if number < _PAST_ALWAYS:
+        return len(str(number))
+    # 2**(bits - 1) <= number, and log10(2) is above this figure, so the count is at least this.
+    count = (number.bit_length() - 1) * 30_102_999_566_398 // 10**14 + 1
+    while number >= 10**count:
+        count += 1
+    return count
+
+
+class Binary(NamedTuple):
+    """A format of IEEE 754, as ``nearest_float`` takes one."""
+
+    bits: int
+    least: int
+    greatest: int
+
+
+BINARY32 = Binary(24, -149, 128)
+BINARY64 = Binary(53, -1074, 1024)
+_FLOAT32 = struct.Struct("<f")
+_BITS32 = struct.Struct("<I")
+
+
+def exact_of_float(value: float) -> Exact:
+    """The exact value of a finite float."""
+    number, divisor = value.as_integer_ratio()
+    return number, 1 - divisor.bit_length(), 0
+
+
+def nearest(value: Exact, binary: Binary) -> float:
+    """The float of the format nearest a value of either sign, ties to even, rounded once."""
+    number, twos, fives = value
+    magnitude = nearest_float((abs(number), twos, fives), *binary)
+    return -magnitude if number < 0 else magnitude
+
+
+def is_binary32(value: float) -> bool:
+    """Whether a binary32 holds the float exactly: every NaN and infinity among them."""
+    if math.isnan(value) or math.isinf(value):
+        return True
+    if abs(value) > _GREATEST32:
+        return False
+    held: float = _FLOAT32.unpack(_FLOAT32.pack(value))[0]
+    return held == value
+
+
+_GREATEST32 = math.ldexp(2**24 - 1, 104)
+
+
+def next_up(value: float, binary: Binary) -> float:
+    """The next float of the format above a finite one, or an infinity."""
+    if binary is BINARY64:
+        return math.nextafter(value, math.inf)
+    if value == 0:
+        return math.ldexp(1, -149)
+    bits: int = _BITS32.unpack(_FLOAT32.pack(value))[0]
+    bits = bits + 1 if value > 0 else bits - 1
+    if bits & 0x7FFFFFFF >= 0x7F800000:
+        return math.inf
+    after: float = _FLOAT32.unpack(_BITS32.pack(bits))[0]
+    return after
+
+
+def next_down(value: float, binary: Binary) -> float:
+    return -next_up(-value, binary)
+
+
+def is_even(value: float, binary: Binary) -> bool:
+    """Whether the last bit of the float's significand is 0."""
+    mantissa, power = math.frexp(abs(value))
+    unit = max(power - binary.bits, binary.least)
+    return not int(math.ldexp(mantissa, power - unit)) & 1
+
+
+def halfway(low: float, high: float) -> Exact:
+    """The exact value halfway between two finite floats."""
+    a, a_twos, _ = exact_of_float(low)
+    b, b_twos, _ = exact_of_float(high)
+    least = min(a_twos, b_twos)
+    return (a << (a_twos - least)) + (b << (b_twos - least)), least - 1, 0
