@@ -30,18 +30,22 @@ import pytest
 from ltr8.number import (
     BasedIntegerForm,
     ComplexForm,
+    DecimalFormat,
     FloatForm,
+    FloatFormat,
     IntegerForm,
+    IntegerFormat,
     NumberConstraintError,
     NumberForm,
     NumberGrammar,
     NumberLimitError,
-    NumberParser,
     NumberSyntaxError,
     RationalForm,
     SpecialValueForm,
+    Width,
     format_float,
 )
+from tests.changed import CHANGED
 from tests.suite_reader import (
     Accepted,
     Broken,
@@ -315,42 +319,53 @@ def _reads(case: Case) -> Iterator[tuple[str, Read, Read, Callable[[Any], Any]]]
 
 
 def _typed_reads(
-    name: str, parser: NumberParser
+    name: str, fmt: IntegerFormat | DecimalFormat | FloatFormat
 ) -> Iterator[tuple[str, Read, Read, Callable[[Any], Any]]]:
-    match name:
-        case "int64":
-            yield "parse_int64", parser.parse_int64, parser.try_parse_int64, _integer
-        case "integer":
-            yield "parse_int", parser.parse_int, parser.try_parse_int, _integer
-        case "decimal":
-            yield "parse_decimal", parser.parse_decimal, parser.try_parse_decimal, _decimal
-        case "binary64":
-            yield "parse_float", parser.parse_float, parser.try_parse_float, _binary64
-        case "binary32":
-            yield "parse_float32", parser.parse_float32, parser.try_parse_float32, _binary32
-        case "hex-float":
-            yield "parse_hex_float", parser.parse_hex_float, parser.try_parse_hex_float, _binary64
-        case "hex-float32":
-            yield (
-                "parse_hex_float32",
-                parser.parse_hex_float32,
-                parser.try_parse_hex_float32,
-                _binary32,
-            )
+    match name, fmt:
+        case "int64", IntegerFormat():
+            yield "read_int64", fmt.read_int64, fmt.try_read_int64, _integer
+        case "integer", IntegerFormat():
+            yield "read", fmt.read, fmt.try_read, _integer
+        case "decimal", DecimalFormat():
+            yield "read", fmt.read, fmt.try_read, _decimal
+        case "binary64", FloatFormat():
+            yield "read", fmt.read, fmt.try_read, _binary64
+        case "binary32", FloatFormat():
+            yield "read", fmt.read, fmt.try_read, _binary32
+        case "hex-float", FloatFormat():
+            yield "read_hex_float", fmt.read_hex_float, fmt.try_read_hex_float, _binary64
+        case "hex-float32", FloatFormat():
+            yield "read_hex_float", fmt.read_hex_float, fmt.try_read_hex_float, _binary32
         case _:
             raise AssertionError(f"no read is asked of {name}")
 
 
-def _parsers(case: Case, grammar: NumberGrammar) -> Iterator[NumberParser]:
-    """The case's parser, its bounds each a ``Decimal``, and again with those an ``int`` can be."""
+def _parsers(
+    case: Case, grammar: NumberGrammar
+) -> Iterator[IntegerFormat | DecimalFormat | FloatFormat]:
+    """The case's format, its bounds each a ``Decimal``, and again with those an ``int`` can be."""
     options = {name: value for name, value in case.options.items() if name not in _GRAMMAR}
     texts = {name: text for name, text in options.items() if name in BOUNDS}
     with _any_digits():
         decimals = {name: Decimal(text) for name, text in texts.items()}
         whole = {name: int(t) for name, t in texts.items() if re.fullmatch("-?[0-9]+", t)}
-    yield NumberParser(grammar, **options | decimals)
-    if whole:
-        yield NumberParser(grammar, **options | decimals | whole)
+    settings = [options | decimals]
+    if whole and case.format in ("int64", "integer", "decimal"):
+        settings.append(options | decimals | whole)
+    for setting in settings:
+        yield _made(case.format, grammar, setting)
+
+
+def _made(
+    name: str, grammar: NumberGrammar, options: dict[str, Any]
+) -> IntegerFormat | DecimalFormat | FloatFormat:
+    given = {option: getattr(grammar, option) for option in _GRAMMAR} | options
+    if name in ("int64", "integer"):
+        return IntegerFormat(**given)
+    if name == "decimal":
+        return DecimalFormat(**given)
+    width: Width = "binary32" if name in ("binary32", "hex-float32") else "binary64"
+    return FloatFormat(width=width, **given)
 
 
 # A case is asked of its text alone, and of its text in a larger one that goes on as a number does
@@ -374,8 +389,12 @@ def judge(case: Case) -> list[str]:
     if case.text is None:
         raise AssertionError(f"{case.id} has no text")
     text = case.text
+    try:
+        reads = list(_reads(case))
+    except ValueError as error:
+        return [f"the options make no format: {error}"]
     failures: list[str] = []
-    for name, read, attempt, stated in _reads(case):
+    for name, read, attempt, stated in reads:
         expected = _expected(case, 0)
         answer = _answer(read, stated, text, 0, len(text))
         if answer != expected:
@@ -484,9 +503,33 @@ def test_answers_every_case(file: str) -> None:
     failures = [f"fault: {fault}" for fault in family.faults]
     for case in family.cases:
         if _is_run(case):
-            failures += [f"{case.id}: {failure}" for failure in judge(case)]
+            found = judge(case)
+            if case.id in CHANGED and not found:
+                failures.append(f"{case.id}: answered as the pin states, and is listed as changed")
+            elif case.id not in CHANGED:
+                failures += [f"{case.id}: {failure}" for failure in found]
     if failures:
         pytest.fail(f"{file}\n" + "\n".join(failures), pytrace=False)
+
+
+def test_lists_cases_of_the_suite() -> None:
+    ids = {case.id for family in _suite().values() for case in family.cases if _is_run(case)}
+    assert CHANGED.keys() <= ids
+    assert Counter(CHANGED.values()) == {
+        _because("rounded to the width"): 148,
+        _because("infinity makes"): 218,
+        _because("NaN under"): 18,
+        _because("special value"): 40,
+        _because("REFUSE_OVERFLOW"): 148,
+        _because("real alone"): 3,
+        _because(".inf"): 1,
+    }
+    assert len(CHANGED) == 576
+
+
+def _because(part: str) -> str:
+    (rule,) = {rule for rule in CHANGED.values() if part in rule}
+    return rule
 
 
 def test_answers_alike_whatever_surrounds_it() -> None:
@@ -502,11 +545,11 @@ def test_answers_alike_whatever_surrounds_it() -> None:
                 not judge(case)
                 for family in _suite().values()
                 for case in family.cases
-                if _is_run(case)
+                if _is_run(case) and case.id not in CHANGED
             ]
     finally:
         sys.set_int_max_str_digits(digits)
-    assert passed == [True] * (TOTAL - CAPABILITIES["octets"])
+    assert passed == [True] * (TOTAL - CAPABILITIES["octets"] - len(CHANGED))
 
 
 def test_asks_every_case_there_is() -> None:
@@ -528,11 +571,24 @@ def test_finds_a_wrong_answer() -> None:
     for family in _suite().values():
         for case in family.cases:
             kind = (case.format, type(case.outcome))
-            if kind not in asked and _is_run(case):
+            if kind not in asked and _is_run(case) and case.id not in CHANGED:
                 asked.add(kind)
                 assert judge(case) == []
                 assert judge(_made_wrong(case))
     assert len(asked) == 4 * 10 + 3 + 1
+
+
+def test_holds_a_changed_case_to_fail() -> None:
+    """A case listed as changed that the formats answered as the pin states would fail the run."""
+    (case,) = (
+        case
+        for family in _suite().values()
+        for case in family.cases
+        if case.id == "rfc-8259.number.49"
+    )
+    assert case.id in CHANGED
+    assert judge(case)
+    assert not judge(replace(case, outcome=Refused("INFINITY", 0)))
 
 
 def _made_wrong(case: Case) -> Case:

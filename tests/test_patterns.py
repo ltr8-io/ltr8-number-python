@@ -22,6 +22,20 @@ from ltr8.number._patterns import (
     rational_format,
 )
 
+# Every setting of the five switches with the two others off, and three settings of the five with
+# each of the other three settings of the two: no character of these tests reads past a bound on
+# digits, which the patterns do not hold.
+_FIVE = list(itertools.product([False, True], repeat=5))
+_SOME = [(False,) * 5, (True,) * 5, (False, False, True, False, False)]
+SETTINGS = [
+    *(Switches(*five) for five in _FIVE),
+    *(
+        Switches(*five, *two)
+        for two in ((True, False), (False, True), (True, True))
+        for five in _SOME
+    ),
+]
+
 # What each format's characters are, and endings one of which completes any prefix of a text of it.
 FORMATS: dict[str, tuple[Callable[[Switches], Format], str, list[str]]] = {
     "number": (number_format, "+-.01_exobfinaty", ["", "1", "nan", "an", "n", "inf", "nf", "f"]),
@@ -37,8 +51,8 @@ def test_refuses_at_the_end_of_the_longest_prefix(name: str) -> None:
     texts = [
         "".join(text) for size in range(5) for text in itertools.product(characters, repeat=size)
     ]
-    for setting in itertools.product([False, True], repeat=5):
-        whole, opening = make(Switches(*setting))
+    for setting in SETTINGS:
+        whole, opening = make(setting)
         begins = {""}
         # A text is judged after every prefix of it, since the shorter texts come first.
         for text in texts:
@@ -95,9 +109,9 @@ SHORT: dict[str, list[tuple[str, str, int]]] = {
     "complex": [("", "1_.ej+-", 5)],
     "hex-float": [("0x", "1_f.p+-", 5), ("", "1_.xpf+-", 4)],
 }
-# How many of the texts each format reads, over the 32 settings of the switches: a test that
-# accepts none holds nothing.
-ACCEPTED = {"number": 6668, "rational": 368, "complex": 1168, "hex-float": 1824}
+# How many of the texts each format reads, over the 41 settings: a test that accepts none holds
+# nothing.
+ACCEPTED = {"number": 8289, "rational": 470, "complex": 3687, "hex-float": 2346}
 
 
 def _plain(pattern: re.Pattern[str]) -> re.Pattern[str]:
@@ -120,8 +134,8 @@ def test_a_pattern_with_a_possessive_repeat_matches_as_one_with_none_does(name: 
         for text in itertools.product(characters, repeat=length)
     ]
     count = accepted = 0
-    for setting in itertools.product([False, True], repeat=5):
-        whole, opening = make(Switches(*setting))
+    for setting in SETTINGS:
+        whole, opening = make(setting)
         plain_whole, plain_opening = _plain(whole), _plain(opening)
         for text in texts:
             found, expected = whole.fullmatch(text), plain_whole.fullmatch(text)
@@ -135,7 +149,7 @@ def test_a_pattern_with_a_possessive_repeat_matches_as_one_with_none_does(name: 
             assert wanted is not None
             assert begun.end() == wanted.end(), (setting, text)
             count += 1
-    assert count == 32 * len(texts)
+    assert count == len(SETTINGS) * len(texts)
     assert accepted == ACCEPTED[name]
     if name == "number":
         # The two that the fault gets wrong: a separator after a separator, and one before a point.

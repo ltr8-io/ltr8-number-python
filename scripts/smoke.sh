@@ -41,17 +41,21 @@ import pathlib
 import sys
 
 import ltr8.number
-from ltr8.number import NumberGrammar, NumberParser, NumberSyntaxError
+from decimal import Decimal
+
+from ltr8.number import DecimalFormat, FloatFormat, IntegerFormat, NumberGrammar, NumberSyntaxError
 
 installed = pathlib.Path(ltr8.number.__file__).resolve()
 if not installed.is_relative_to(pathlib.Path(sys.prefix).resolve()):
     sys.exit(f"imported from {installed}, not from the environment")
 
-if NumberParser(min=0).parse_int64("1200") != 1200:
+if IntegerFormat(min=0).read_int64("1200") != 1200:
     sys.exit("wrong integer")
-if str(NumberParser().parse_decimal("1.50")) != "1.50":
+if str(DecimalFormat.STANDARD.read("1.50")) != "1.50":
     sys.exit("wrong decimal")
-if NumberParser().parse_hex_float32("0x1.8p3") != 12.0:
+if DecimalFormat.STANDARD.write(Decimal("1E+3")) != "1e+3":
+    sys.exit("wrong decimal text")
+if FloatFormat(width="binary32").read_hex_float("0x1.8p3") != 12.0:
     sys.exit("wrong hexadecimal float")
 if not NumberGrammar(allow_separators=True).is_valid("1_000"):
     sys.exit("1_000 was refused")

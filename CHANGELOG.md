@@ -5,6 +5,90 @@ port; its patch is this port's own.
 
 ## Unreleased
 
+The parser becomes five formats, each of which reads a text to one type and writes the type back,
+under one set of options, for ltr8-io/ltr8-io-standards#99. The grammar gains the switches and the
+bounds of ltr8-io/ltr8-number#71 and ltr8-io/ltr8-number#72, and the reads follow the hub's rules
+since 1.0.0. Against 1.0.0 it removes released names and changes released answers.
+
+What a caller of 1.0.0 loses:
+
+- Breaking: `NumberParser` is removed, with its `parse_int`, `parse_int64`, `parse_decimal`,
+  `parse_float`, `parse_float32`, `parse_hex_float` and `parse_hex_float32` and the `try_` of each,
+  with no alias. A caller makes the format of the type with the grammar's options and the parser's:
+  `IntegerFormat(...).read` and `read_int64`, `DecimalFormat(...).read`, `FloatFormat(...).read`,
+  of the `width` `binary64` or `binary32`, and `FloatFormat(...).read_hex_float`. The README's
+  table, The calls of 1.0.0, and those that take their place, names each.
+- Breaking: the `args` of a `NumberConstraintError` grow from `(message, constraint, bound)` to
+  `(message, constraint, bound, signed, count)`: `signed` is the signedness of a `SIZE`, and
+  `count` the length of a text refused for `MIN_LENGTH` or `MAX_LENGTH`, each `None` otherwise.
+  `("the text is longer than the maximum length of 128 code points", "MAX_LENGTH", 128)` becomes
+  `("the text is longer than the maximum length of 128 code points", "MAX_LENGTH", 128, None, 129)`
+  of a text of 129. A caller that unpacks `args` unpacks five; one that reads the attributes
+  changes nothing.
+- Breaking: the message of a bound's refusal names the format: `"the value is below the parser's
+  min"` becomes `"the value is below the format's min"`, and so for `exclusive_min`, `max`,
+  `exclusive_max` and `multiple_of`. `REFUSE_OVERFLOW`'s, `"the value at index 0 rounds to an
+  infinity"`, becomes `"the value rounds to an infinity"`, since a write refuses it too.
+- Breaking: `format_float(math.inf)` is `".inf"`, where it was `"+.inf"`, by ltr8-io/ltr8-number#95.
+  It reads under `allow_special_values` alone.
+- Breaking: a special value, `.nan`, `.inf` or `-.infinity`, under a grammar without
+  `allow_special_values`, is refused `NAN` or `INFINITY` at its start, where it was `CHARACTER` at
+  the character after its sign or none: by every read of it whole, and by `scan` of a text that
+  opens with one and goes on, `.nan,` as `NAN` at 0 and `.infx` as `INFINITY` at 0. One given whole
+  to a rational, a complex number or a hexadecimal float with the switch is refused
+  `SPECIAL_VALUE` at 0, where it was `CHARACTER`.
+- Breaking: `parse_complex` reads a real alone, `2`, which it refused: its `ComplexForm` has
+  `imag` and `imag_sign` of `None`, and `to_complex()` gives an imaginary part of zero. A caller
+  that took `imag` to be a `str` tests it first.
+- Breaking: a float's bound is rounded once to the width, and judges the `float` read, by
+  ltr8-io/ltr8-number#93, where 1.0.0 judged the text's exact number: under a `max` of `0.3`,
+  `0.30000000000000001` is read. A bound that rounds to an infinity, and bounds with no `float`
+  between them, make no format.
+- Breaking: a float format that reads no special value refuses a finite text that rounds to an
+  infinity, `REFUSE_OVERFLOW`, with `refuse_overflow` or without; 1.0.0 read `1e999` as `inf`.
+- Breaking: a NaN is compared with no bound: a float format with a bound or a step refuses `.nan`
+  as `NAN` at its start, where 1.0.0 refused it for the bound.
+
+What it gains:
+
+- `IntegerFormat`, `DecimalFormat`, `FloatFormat`, `RationalFormat` and `ComplexFormat`: each an
+  immutable object, made by keyword, that reads a text to an `int`, a `decimal.Decimal`, a `float`,
+  a `fractions.Fraction` or a `Complex`, and writes one back. `STANDARD` is each's format of no
+  option. Each has `read`, `try_read`, `read_str`, `try_read_str` and `is_valid`; `write`,
+  `write_str`, `is_writable` and `is_writable_str`; and `read_refusal` and `write_refusal`. An
+  integer format adds `read_int64` and `read_uint64`, a float format `read_hex_float`, and a
+  rational and a complex format `read_value`, which hands the two terms or parts, as written, to a
+  function of the caller's, and `write_value` of the two.
+- A write: a float in ECMAScript's layout, its fewest digits and `-0` kept, a binary32 of its own
+  width; a decimal with its scale kept and a lowercase `e`; a complex number with both parts; a
+  rational in its terms; each held to the format's options by the read of the text it would write.
+  Under `refuse_exponent` a number is written plain, and refused only where no text the format reads
+  holds it. A `float` that no binary32 holds, written by a format of that width, is refused by the
+  write refusal's `unwritable`, the library's a `NumberTextError` of the reason `WIDTH`.
+- `IntegerSize(bits=..., signed=...)`, an integer's size, from 1 bit to 3,401, judged as the
+  constraint `SIZE`, and `read_uint64`, of the limit `RANGE` from 0 to 2\*\*64 - 1.
+- The grammar's switches `allow_leading_zeros` and `refuse_exponent`, and its bounds on runs of
+  digits, `max_integer_digits`, `max_decimal_integer_digits` and `max_fraction_digits`, each a
+  syntax refusal at the first digit past it. Each format takes them.
+- `DecimalWriter`, which writes a `Decimal` as plain text to a number of places, rounded exactly,
+  with `max_fraction_digits`, `min_fraction_digits`, `rounding` and `max_integer_digits`; a value of
+  more integer digits is refused as the constraint `MAX_INTEGER_DIGITS`. A text longer than
+  2\*\*29 - 24 code points is a plain `ValueError`, the same limit on every host.
+- `<Type>Format.ReadRefusal` and `<Type>Format.WriteRefusal`, the methods a refusal of the caller's
+  has, and `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL`, the library's.
+- The reasons `NAN` and `INFINITY`, the constraints `SIZE` and `MAX_INTEGER_DIGITS`, the reason
+  `WIDTH` of `TextReason`, and the types `Width` and `Rounding`.
+- Every public class, the formats' protocols among them, reports `ltr8.number` as its module.
+
+What changed:
+
+- A type is told by the object's own type, and not by its `__class__`: an object that claims to be
+  a `str`, an `int`, a `bool`, a `Decimal` or an `IntegerSize` and is not one is a `TypeError`, and
+  a form and a `Complex` are equal only to one of their own type.
+- A value or an option of a subclass of `int`, `Decimal`, `float`, `Fraction` or `str` is read as
+  the built-in value it holds, by the built-in type's methods; a text of a subclass of `str` is
+  read so in every read.
+
 ## 1.0.0 - 2026-12-17
 
 The first release ([#29](https://github.com/ltr8-io/ltr8-number/issues/29)). It reads a number's
