@@ -283,7 +283,9 @@ class FloatFormat(Format):
         Raises:
             Exception: what the format's ``read_refusal`` answers, by default a
                 ``NumberSyntaxError`` or a ``NumberConstraintError``.
-            TypeError: if the text is no ``str``, or an index is no ``int``.
+            TypeError: if the text is no ``str``, or ``pos`` or ``endpos`` is no index the host
+                takes, by ``operator.index``: an ``int``, a ``bool`` among them, or an object of
+                ``__index__``.
         """
         result: float = self._answer(self._judged, text, pos, endpos)
         return result

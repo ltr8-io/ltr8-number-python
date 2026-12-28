@@ -16,9 +16,10 @@ def format_float(value: float, /) -> str:
     """
     if not is_a(value, float):
         raise TypeError(f"the value must be a float, not {type(value).__name__}")
-    if math.isnan(value):
+    # The float's own value: a subclass, as NumPy's is, may have a repr and comparisons of its own.
+    plain = float.__float__(value)
+    if math.isnan(plain):
         return ".nan"
-    if math.isinf(value):
-        return ".inf" if value > 0 else "-.inf"
-    # A subclass, as NumPy's is, may have a repr of its own.
-    return float.__repr__(value)
+    if math.isinf(plain):
+        return ".inf" if plain > 0 else "-.inf"
+    return float.__repr__(plain)

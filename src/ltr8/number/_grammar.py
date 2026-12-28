@@ -38,7 +38,9 @@ _END = sys.maxsize
 def span(text: object, pos: object, endpos: object) -> tuple[int, int]:
     """
     The range of ``text`` that ``pos`` and ``endpos`` give, each held to the text as ``re`` holds
-    it. Where ``endpos`` is before ``pos`` the range is empty, at ``pos``.
+    it. Where ``endpos`` is before ``pos`` the range is empty, at ``pos``. Each is an index as the
+    host takes one, by ``operator.index``, once, as ``re`` does: an ``int``, a ``bool`` among them,
+    or an object of ``__index__``, whose answer is a plain ``int``.
     """
     if not is_a(text, str):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")

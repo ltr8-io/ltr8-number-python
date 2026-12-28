@@ -282,7 +282,9 @@ class IntegerFormat(Format):
         Raises:
             Exception: what the format's ``read_refusal`` answers, by default a
                 ``NumberSyntaxError`` or a ``NumberConstraintError``.
-            TypeError: if the text is no ``str``, or an index is no ``int``.
+            TypeError: if the text is no ``str``, or ``pos`` or ``endpos`` is no index the host
+                takes, by ``operator.index``: an ``int``, a ``bool`` among them, or an object of
+                ``__index__``.
         """
         result: int = self._answer(self._judged, text, pos, endpos)
         return result
@@ -350,7 +352,9 @@ class IntegerFormat(Format):
 
     def is_writable(self, value: int, /) -> bool:
         """Whether ``write`` writes the integer, and does not refuse it. A wrong type raises."""
-        return self._writable(spell_integer(_plain(value), self._grammar.max_length), self._judged)
+        # A check needs only whether the text is past the length, which a refusal would count.
+        spelt = spell_integer(_plain(value), self._grammar.max_length, counted=False)
+        return self._writable(spelt, self._judged)
 
     def write_str(self, text: str, /) -> str:
         """The text as it is given, a plain ``str``, where ``read_str`` reads it."""

@@ -10,13 +10,9 @@ from ._exact import digits_to_int
 from ._fault import Fault
 from ._forms import signed, unseparated
 from ._grammar import DEFAULT_MAX_LENGTH, span
+from ._held import fraction_terms
 from ._kind import is_a
 from ._spell import spell_rational
-
-# The terms of a ``Fraction``, by the class's own properties: a subclass's are its own, and are
-# never called.
-_NUMERATOR = Fraction.numerator.fget  # type: ignore[attr-defined]
-_DENOMINATOR = Fraction.denominator.fget  # type: ignore[attr-defined]
 
 
 @final
@@ -159,7 +155,9 @@ class RationalFormat(Format):
         Raises:
             Exception: what the format's ``read_refusal`` answers, by default a
                 ``NumberSyntaxError`` or a ``NumberConstraintError``.
-            TypeError: if the text is no ``str``, or an index is no ``int``.
+            TypeError: if the text is no ``str``, or ``pos`` or ``endpos`` is no index the host
+                takes, by ``operator.index``: an ``int``, a ``bool`` among them, or an object of
+                ``__index__``.
         """
         numerator, denominator = self._answer(self._judged, text, pos, endpos)
         return Fraction(numerator, denominator)
@@ -221,7 +219,7 @@ class RationalFormat(Format):
 
     def is_writable(self, value: Fraction, /) -> bool:
         """Whether ``write`` writes the fraction, and does not refuse it. A wrong type raises."""
-        return self._writable(self._spelt(*_terms(value)), self._judged)
+        return self._writable(self._spelt(*_terms(value), counted=False), self._judged)
 
     def write_value(self, numerator: int, denominator: int, /) -> str:
         """
@@ -245,7 +243,9 @@ class RationalFormat(Format):
         zero, for which it raises a ``ValueError`` of its own. A wrong type raises.
         """
         terms = _given_terms(numerator, denominator)
-        return terms is not None and self._writable(self._spelt(*terms), self._judged)
+        return terms is not None and self._writable(
+            self._spelt(*terms, counted=False), self._judged
+        )
 
     def write_str(self, text: str, /) -> str:
         """The text as it is given, a plain ``str``, where ``read_str`` reads it."""
@@ -255,8 +255,8 @@ class RationalFormat(Format):
         """Whether ``write_str`` writes the text: what ``is_valid`` answers of it."""
         return self._writable_str(text, self._judged_form)
 
-    def _spelt(self, numerator: int, denominator: int) -> str | int:
-        return spell_rational(numerator, denominator, self._grammar.max_length)
+    def _spelt(self, numerator: int, denominator: int, *, counted: bool = True) -> str | int:
+        return spell_rational(numerator, denominator, self._grammar.max_length, counted=counted)
 
     # The judgement.
 
@@ -283,7 +283,7 @@ class RationalFormat(Format):
 def _terms(value: object) -> tuple[int, int]:
     if not is_a(value, Fraction):
         raise TypeError(f"the value must be a Fraction, not {type(value).__name__}")
-    return int.__index__(_NUMERATOR(value)), int.__index__(_DENOMINATOR(value))
+    return fraction_terms(value)
 
 
 def _given_terms(numerator: object, denominator: object) -> tuple[int, int] | None:

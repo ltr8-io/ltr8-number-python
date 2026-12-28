@@ -31,10 +31,12 @@ What a caller of 1.0.0 loses:
   infinity"`, becomes `"the value rounds to an infinity"`, since a write refuses it too.
 - Breaking: `format_float(math.inf)` is `".inf"`, where it was `"+.inf"`, by ltr8-io/ltr8-number#95.
   It reads under `allow_special_values` alone.
-- Breaking: a special value whole, `.nan`, `.inf` or `-.infinity`, under a grammar without
+- Breaking: a special value, `.nan`, `.inf` or `-.infinity`, under a grammar without
   `allow_special_values`, is refused `NAN` or `INFINITY` at its start, where it was `CHARACTER` at
-  the character after its sign or none; and one given to a rational, a complex number or a
-  hexadecimal float with the switch is refused `SPECIAL_VALUE` at 0, where it was `CHARACTER`.
+  the character after its sign or none: by every read of it whole, and by `scan` of a text that
+  opens with one and goes on, `.nan,` as `NAN` at 0 and `.infx` as `INFINITY` at 0. One given whole
+  to a rational, a complex number or a hexadecimal float with the switch is refused
+  `SPECIAL_VALUE` at 0, where it was `CHARACTER`.
 - Breaking: `parse_complex` reads a real alone, `2`, which it refused: its `ComplexForm` has
   `imag` and `imag_sign` of `None`, and `to_complex()` gives an imaginary part of zero. A caller
   that took `imag` to be a `str` tests it first.

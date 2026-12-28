@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 
+import ltr8.number._spell as spell_module
 from ltr8.number import (
     Complex,
     ComplexFormat,
@@ -749,3 +750,139 @@ def test_a_write_answers_alike_whatever_surrounds_it() -> None:
             assert answers() == expected
     finally:
         sys.set_int_max_str_digits(digits)
+
+
+@pytest.mark.parametrize(
+    ("bits", "written"),
+    [
+        (0x4A4E61BB, "3381358.8"),
+        (0x477E29F0, "65065.938"),
+        (0xC9E9C616, "-1915074.8"),
+        (0x4986F3A6, "1105524.8"),
+        (0xCA7E0F4B, "-4162514.8"),
+        (0x4A50D337, "3421389.8"),
+    ],
+)
+def test_a_binary32_halfway_between_two_shortest_texts_is_written_by_the_even(
+    bits: int, written: str
+) -> None:
+    # 3381358.75 is as near 3381358.7 as 3381358.8, and each reads back to it: the even is written.
+    (value,) = struct.unpack(">f", bits.to_bytes(4, "big"))
+    fmt = FloatFormat(width="binary32")
+    assert fmt.write(value) == written
+    assert fmt.read(written) == value
+
+
+@pytest.mark.parametrize(
+    ("fmt", "write", "text"),
+    [
+        (ComplexFormat(max_length=4), lambda f: f.write_value(Decimal(12), Decimal(3)), "12+3i"),
+        (ComplexFormat(max_length=4), lambda f: f.write_value(Decimal(-1), Decimal(-2)), "-1-2i"),
+        (
+            ComplexFormat(max_length=6),
+            lambda f: f.write(Complex(Decimal("1E+3"), Decimal(0))),
+            "1e+3+0i",
+        ),
+        (RationalFormat(max_length=3), lambda f: f.write_value(-10, 3), "-10/3"),
+        (RationalFormat(max_length=3), lambda f: f.write(Fraction(-7, 2)), "-7/2"),
+        (DecimalFormat(max_length=3), lambda f: f.write(Decimal("1E-7")), "1e-7"),
+        (DecimalFormat(max_length=3), lambda f: f.write(Decimal("-1.5E-7")), "-1.5e-7"),
+        (DecimalFormat(max_length=3), lambda f: f.write(Decimal("1E+7")), "1e+7"),
+        (DecimalFormat(max_length=3), lambda f: f.write(Decimal("-12.5")), "-12.5"),
+        (
+            DecimalFormat(max_length=4, refuse_exponent=True),
+            lambda f: f.write(Decimal("-1E-3")),
+            "-0.001",
+        ),
+        (FloatFormat(max_length=4), lambda f: f.write(-1.5e-9), "-1.5e-9"),
+        (IntegerFormat(max_length=2), lambda f: f.write(-100), "-100"),
+    ],
+)
+def test_a_write_past_the_length_counts_the_text_it_would_write(
+    fmt: Any, write: Callable[[Any], str], text: str
+) -> None:
+    # One past the length is spelt and refused by its read; two or more past it are counted and
+    # never spelt, and the count is the text's in each.
+    for short in range(max(len(text) - 3, 1), len(text)):
+        shorter = type(fmt)(max_length=short, refuse_exponent=fmt.refuse_exponent)
+        with pytest.raises(NumberConstraintError) as caught:
+            write(shorter)
+        assert (caught.value.constraint, caught.value.count) == ("MAX_LENGTH", len(text)), short
+    # The same text, under a length that admits it, is what is written.
+    assert write(type(fmt)(max_length=len(text), refuse_exponent=fmt.refuse_exponent)) == text
+
+
+def test_an_integral_decimal_at_the_size_s_most_digits_is_judged_by_its_value() -> None:
+    fmt = IntegerFormat(allow_integral_decimals=True, size=IntegerSize(bits=8, signed=True))
+    assert fmt.read("1.27e2") == 127
+    assert fmt.read("-1.28e2") == -128
+    assert fmt.read("12.7e1") == 127
+    for text in ("1.28e2", "-1.29e2", "1e3", "1000e0"):
+        with pytest.raises(NumberConstraintError) as caught:
+            fmt.read(text)
+        assert caught.value.constraint == "SIZE"
+    wide = IntegerFormat(allow_integral_decimals=True, size=IntegerSize(bits=64, signed=False))
+    assert wide.read("1.8446744073709551615e19") == 2**64 - 1
+
+
+@pytest.mark.parametrize("refuse_exponent", [False, True])
+def test_a_complex_with_a_special_part_is_spelt_in_the_format_s_layout(
+    refuse_exponent: bool,
+) -> None:
+    # No complex number holds a NaN or an infinity: the text is spelt as the other part's layout
+    # asks, and its read refuses it, so a caller's refusal is handed that text, or its count.
+    other = "1000" if refuse_exponent else "1e+3"
+    refusal = Refusal()
+    fmt = ComplexFormat(refuse_exponent=refuse_exponent, write_refusal=refusal)
+    handed = _caught(lambda: fmt.write_value(Decimal("NaN"), Decimal("1E+3")))
+    assert handed == ("syntax", f".nan+{other}i", fmt, "CHARACTER", 0)
+    handed = _caught(lambda: fmt.write_value(Decimal("1E+3"), Decimal("-Infinity")))
+    assert handed[:2] == ("syntax", f"{other}-.infi")
+    short = ComplexFormat(refuse_exponent=refuse_exponent, max_length=4, write_refusal=refusal)
+    handed = _caught(lambda: short.write_value(Decimal("NaN"), Decimal("1E+3")))
+    assert handed == ("length", short, "MAX_LENGTH", len(f".nan+{other}i"), 4)
+
+
+def test_a_check_of_a_vast_integer_builds_no_power_to_count_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Whether a write would write needs only whether its text is past the length, which the bits
+    # settle; the exact count, which takes a power of ten as large as the value, is a refusal's.
+    counted: list[int] = []
+    real = spell_module.digit_count  # type: ignore[attr-defined]
+
+    def counting(number: int) -> int:
+        counted.append(number.bit_length())
+        found: int = real(number)
+        return found
+
+    monkeypatch.setattr(spell_module, "digit_count", counting)
+    vast = 10**200_000
+    assert not IntegerFormat.STANDARD.is_writable(vast)
+    assert not IntegerFormat.STANDARD.is_writable(-vast)
+    assert not RationalFormat.STANDARD.is_writable_value(vast, 3)
+    assert not RationalFormat.STANDARD.is_writable_value(1, vast)
+    assert not RationalFormat.STANDARD.is_writable(Fraction(vast, 7))
+    assert counted == []
+    with pytest.raises(NumberConstraintError) as caught:
+        IntegerFormat.STANDARD.write(-vast)
+    assert caught.value.count == 200_002
+    assert counted != []
+
+
+@pytest.mark.parametrize("longest", [1, 2, 4, 19, 20, 21, 128, 1_024])
+def test_a_check_answers_as_the_write_at_the_length_either_side(longest: int) -> None:
+    fmt = IntegerFormat(max_length=longest)
+    rational = RationalFormat(max_length=longest)
+    for digits in (longest - 2, longest - 1, longest, longest + 1):
+        if digits < 1:
+            continue
+        for value in (10 ** (digits - 1), 10**digits - 1, -(10 ** (digits - 1)), -(10**digits - 1)):
+            written = len(str(value)) <= longest
+            assert fmt.is_writable(value) is written, value
+            if not written:
+                with pytest.raises(NumberConstraintError) as caught:
+                    fmt.write(value)
+                assert caught.value.count == len(str(value))
+            text = f"{value}/7"
+            assert rational.is_writable_value(value, 7) is (len(text) <= longest), text

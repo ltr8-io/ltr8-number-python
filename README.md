@@ -173,7 +173,7 @@ same refusals given.
 | `NumberConstraintError.args`, `(message, constraint, bound)` | `(message, constraint, bound, signed, count)`: `signed` of `SIZE` alone, `count` of a length alone |
 | `"the value is below the parser's min"`, and so for each bound | `"the value is below the format's min"`, and so for each |
 | `REFUSE_OVERFLOW`, `"the value at index 0 rounds to an infinity"` | `"the value rounds to an infinity"`; and a float format that reads no special value refuses it, `refuse_overflow` or not |
-| `.nan` and `.inf` refused `CHARACTER` without `allow_special_values`, at the character after a sign | `NAN` and `INFINITY`, at the start                |
+| `.nan` and `.inf` refused `CHARACTER` without `allow_special_values`, at the character after a sign, by a read and by `scan`, whole or followed by more, `.nan,` and `.infx` | `NAN` and `INFINITY`, at the start |
 | a float's bound judged by the exact number | rounded once to the width, and judging the `float`           |
 | `ComplexForm.imag`, always a part          | `None` of a real alone, `2`, which `parse_complex` reads as a complex of no imaginary part |
 | `grammar.parse_complex("2")`, refused      | a `ComplexForm` of a real alone; `ComplexFormat.read("2")` is `Complex(2, 0)` |
@@ -512,7 +512,8 @@ Only a grammar makes a form.
 
 - **A read takes a part of a larger text**, by `pos` and `endpos`, as `re.Pattern.match` does. It
   copies none of the rest. The whole part has to be a number, and an index counts from the start of
-  the text:
+  the text. `pos` and `endpos` are each what the host takes as an index, by `operator.index`, as
+  `re` takes them: an `int`, a `bool` among them, or an object of `__index__`:
 
   ```python
   document = "[12, 3.5e2]"

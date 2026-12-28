@@ -5,6 +5,7 @@ from typing import Any, Literal, TypeAlias, final, get_args
 
 from ._errors import NumberConstraintError
 from ._grammar import check_figure
+from ._held import decimal_tuple
 from ._kind import is_a
 
 Rounding: TypeAlias = Literal["half_even", "half_away_from_zero"]
@@ -127,8 +128,8 @@ class DecimalWriter:
         """
         if not is_a(value, Decimal):
             raise TypeError(f"the value must be a Decimal, not {type(value).__name__}")
-        # By the class's own method, which looks at no context and raises nothing.
-        negative, figures, exponent = Decimal.as_tuple(value)
+        # By what the value holds, which looks at no context and raises nothing.
+        negative, figures, exponent = decimal_tuple(value)
         if not is_a(exponent, int):
             raise ValueError("the value is a NaN or an infinity, which has no plain text")
         digits = "".join(map(str, figures)).lstrip("0")

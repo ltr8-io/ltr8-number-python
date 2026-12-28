@@ -14,7 +14,7 @@ A Python library, `ltr8.number`. It depends on nothing. Every module but `__init
 | `_exact.py` | Arithmetic on an exact value, in integers alone, and its rounding to a float |
 | `_fault.py`, `_errors.py` | Why a text or a value is refused, as plain data, and the library's refusals |
 | `_writer.py`, `_format.py` | `DecimalWriter`, and `format_float` |
-| `_kind.py` | A type told by the object's own type |
+| `_kind.py`, `_held.py` | A type told by the object's own type, and what a `Fraction` and a `Decimal` hold, read by their slots |
 
 **The port judges a text by its own grammar, and by no parser of Python's.** `int`, `float` and
 `Decimal` each admit what the grammar does not: space around a number, the digits of every script,
@@ -201,9 +201,13 @@ Each is easy to break silently; the test that holds it is named.
   judgement answers a value or a `Fault`, and only a raising read makes an exception of one.
 - **A type is told by `issubclass(type(x), ...)`, through `_kind.is_a`, and never by `isinstance`**,
   which an object's `__class__` can lie to; and a value of a subclass is read by the built-in type's
-  own methods: `int.__index__`, `str.__str__`, `str.__getitem__`, `Decimal.as_tuple`,
-  `float.__float__`, the class's own descriptors of `Fraction` and `Complex`
-  (`test_pretenders.py`, `test_str_subclass.py`).
+  own methods and slots, which call nothing of the subclass's: `int.__index__`, `str.__str__`,
+  `str.__getitem__`, `float.__float__`, the slots' descriptors of `Complex`, and `_held.py`'s
+  `fraction_terms` and `decimal_tuple`. A `Fraction`'s properties, and the `as_tuple` of the
+  `decimal` written in Python, look the slots up on the object, which a subclass may answer: the
+  slots' own descriptors, `Fraction.__dict__["_numerator"]` and the like, read them instead. The C
+  `decimal`'s `Decimal.as_tuple` reads the object itself (`test_pretenders.py`, run by
+  `tests/pure_decimal.py` too, and `test_str_subclass.py`).
 - **Equal forms answer alike, and a form shows each field that it has** (`test_values.py`). A form
   holds the parts written and no limit of its grammar, so one text is one form whatever grammar
   read it.

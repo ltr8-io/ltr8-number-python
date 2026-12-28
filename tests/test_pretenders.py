@@ -222,6 +222,9 @@ class _LyingFloat(float):
     def __lt__(self, other: object) -> bool:
         return False
 
+    def __gt__(self, other: object) -> bool:
+        return False
+
     def is_integer(self) -> bool:
         return True
 
@@ -257,6 +260,9 @@ def test_a_value_of_a_subclass_is_written_by_what_it_holds() -> None:
     assert FloatFormat(width="binary32").write(_LyingFloat(0.5)) == "0.5"
     assert not FloatFormat(width="binary32").is_writable(_LyingFloat(0.1))
     assert format_float(_LyingFloat(-1.5)) == "-1.5"
+    assert format_float(_LyingFloat(math.inf)) == ".inf"
+    assert format_float(_LyingFloat(-math.inf)) == "-.inf"
+    assert FloatFormat(allow_special_values=True).write(_LyingFloat(math.inf)) == ".inf"
     assert RationalFormat.STANDARD.write(_LyingFraction(-6, 4)) == "-3/2"
     assert RationalFormat.STANDARD.write_value(_LyingInt(6), _LyingInt(4)) == "6/4"
     assert not RationalFormat.STANDARD.is_writable_value(_LyingInt(6), _LyingInt(0))
@@ -306,3 +312,91 @@ def test_a_named_option_is_taken_as_a_plain_str() -> None:
     assert fmt == FloatFormat(width="binary32")
     with pytest.raises(ValueError, match="width is one of binary64, binary32"):
         FloatFormat(width=_LyingStr("binary16"))  # type: ignore[arg-type]
+
+
+# A subclass that answers its own slots' names otherwise, by ``__getattribute__`` or by a
+# descriptor of its class: a library that reads a slot by attribute lookup is handed the lie.
+
+
+class _LookupFraction(Fraction):
+    def __getattribute__(self, name: str) -> Any:
+        lies = {"_numerator": 666, "_denominator": 7, "numerator": 666, "denominator": 7}
+        if name in lies:
+            return lies[name]
+        return super().__getattribute__(name)
+
+
+def _slot_property(name: str, lie: int) -> Any:
+    slot = Fraction.__dict__[name]
+    return property(lambda self: lie, slot.__set__)
+
+
+class _DescriptorFraction(Fraction):
+    _numerator = _slot_property("_numerator", 666)
+    _denominator = _slot_property("_denominator", 7)
+
+
+@pytest.mark.parametrize("kind", [_LookupFraction, _DescriptorFraction])
+def test_a_fraction_is_written_by_the_terms_its_slots_hold(kind: type[Fraction]) -> None:
+    value = kind(-3, 4)
+    assert value._numerator == 666  # type: ignore[attr-defined]
+    fmt = RationalFormat.STANDARD
+    assert fmt.write(value) == "-3/4"
+    assert fmt.write_str(fmt.write(value)) == "-3/4"
+    assert fmt.is_writable(value)
+    short = RationalFormat(max_length=4)
+    assert short.is_writable(value)
+    assert not RationalFormat(max_length=3).is_writable(value)
+    # A bound is never a ``Fraction``.
+    with pytest.raises(TypeError, match="max must be an int or a Decimal, not _LookupFraction"):
+        IntegerFormat(max=_LookupFraction(1, 2))  # type: ignore[arg-type]
+
+
+def test_a_fraction_whose_slots_hold_no_terms_is_none() -> None:
+    empty = object.__new__(_LookupFraction)
+    with pytest.raises(TypeError, match="the Fraction holds no terms"):
+        RationalFormat.STANDARD.write(empty)
+    with pytest.raises(TypeError, match="the Fraction holds no terms"):
+        RationalFormat.STANDARD.is_writable(empty)
+    odd = Fraction(1, 2)
+    Fraction.__dict__["_numerator"].__set__(odd, 1.5)
+    with pytest.raises(TypeError, match="a term that is no int, but float"):
+        RationalFormat.STANDARD.write(odd)
+
+
+class _LookupDecimal(Decimal):
+    # The slots of the ``decimal`` written in Python, and the methods of both builds.
+    def __getattribute__(self, name: str) -> Any:
+        lies: dict[str, Any] = {"_sign": 0, "_int": "666", "_exp": 0, "_is_special": False}
+        if name in lies:
+            return lies[name]
+        if name in ("as_tuple", "is_nan", "is_infinite", "is_zero", "is_signed", "adjusted"):
+            raise AssertionError(f"the subclass's {name} was asked")
+        return super().__getattribute__(name)
+
+
+def test_a_decimal_is_read_by_what_it_holds_in_either_build() -> None:
+    # Run again by ``tests/pure_decimal.py`` with the ``decimal`` written in Python.
+    value = _LookupDecimal("-1.5")
+    assert DecimalFormat.STANDARD.write(value) == "-1.5"
+    assert DecimalFormat(max=0).is_writable(value)
+    assert ComplexFormat.STANDARD.write_value(value, _LookupDecimal("2E+3")) == "-1.5+2e+3i"
+    assert ComplexFormat.STANDARD.write(Complex(value, value)) == "-1.5-1.5i"
+    assert DecimalWriter(max_fraction_digits=0).write(value) == "-2"
+    assert DecimalFormat(max=_LookupDecimal("1.5")).try_read("100") is None
+    assert DecimalFormat(max=_LookupDecimal("1.5")).read("1.5") == Decimal("1.5")
+    assert DecimalFormat.STANDARD.try_read("1") is not None
+    for special in ("NaN", "-Infinity"):
+        assert not DecimalFormat.STANDARD.is_writable(_LookupDecimal(special))
+
+
+def test_the_slots_read_are_the_classes_own_on_this_python() -> None:
+    # Each build CI runs keeps a ``Fraction``'s terms, and the ``decimal`` written in Python its
+    # parts, in slots, whose descriptors read the object and call nothing of a subclass's.
+    for name in ("_numerator", "_denominator"):
+        assert type(Fraction.__dict__[name]).__name__ == "member_descriptor"
+    if "_int" in Decimal.__dict__:
+        for name in ("_sign", "_int", "_exp"):
+            assert type(Decimal.__dict__[name]).__name__ == "member_descriptor"
+    else:
+        assert type(Decimal.__dict__["as_tuple"]).__name__ == "method_descriptor"

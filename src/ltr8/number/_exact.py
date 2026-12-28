@@ -182,15 +182,25 @@ def _in_units(number: int, divisor: int, shift: int) -> tuple[int, int, int]:
     return *divmod(number, divisor), divisor
 
 
+def least_digits(number: int) -> int:
+    """
+    The fewest decimal digits an integer that is not negative of its bits may have, from its bits
+    alone: its count, or one under it.
+    """
+    if number < _PAST_ALWAYS:
+        return len(str(number))
+    return (number.bit_length() - 1) * 30_102_999_566_398 // 10**14 + 1
+
+
 def digit_count(number: int) -> int:
     """
     The decimal digits of an integer that is not negative, counted from its bits and a power of
     ten or two, and never by writing them out.
     """
-    if number < _PAST_ALWAYS:
-        return len(str(number))
     # 2**(bits - 1) <= number, and log10(2) is above this figure, so the count is at least this.
-    count = (number.bit_length() - 1) * 30_102_999_566_398 // 10**14 + 1
+    count = least_digits(number)
+    if number < _PAST_ALWAYS:
+        return count
     while number >= 10**count:
         count += 1
     return count

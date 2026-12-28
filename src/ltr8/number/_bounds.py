@@ -28,6 +28,7 @@ from ._exact import (
 )
 from ._fault import Fault
 from ._grammar import check_figure, check_switch
+from ._held import decimal_tuple
 from ._kind import is_a
 
 _MOST_DIGITS = 1_024
@@ -131,8 +132,8 @@ def _bound(constraint: Constraint, value: object, *, exclusive: bool = False) ->
         return None
     name = constraint.lower()
     if is_a(value, Decimal):
-        # By the class's own method, which no subclass's ``as_tuple`` replaces.
-        sign, digits, exponent = Decimal.as_tuple(value)
+        # By what the value holds, which no subclass's method replaces.
+        sign, digits, exponent = decimal_tuple(value)
         if not is_a(exponent, int):
             raise ValueError(f"{name} must be finite")
         if len(digits) > _MOST_DIGITS or abs(exponent) > _MOST_EXPONENT:

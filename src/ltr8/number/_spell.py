@@ -8,8 +8,9 @@ import math
 from decimal import Decimal
 from typing import TypeAlias
 
-from ._exact import BINARY32, digit_count, exact_of_float, int_to_digits, nearest
+from ._exact import BINARY32, digit_count, exact_of_float, int_to_digits, least_digits, nearest
 from ._forms import LEAST_EXPONENT
+from ._held import decimal_tuple
 
 # A text, or the code points of one too long to build.
 Spelt: TypeAlias = str | int
@@ -18,18 +19,35 @@ Spelt: TypeAlias = str | int
 DecimalParts: TypeAlias = tuple[bool, str, int]
 
 
-def spell_integer(value: int, longest: int) -> Spelt:
-    """RFC 8259's ``int``: ``-`` before a negative integer, and its digits."""
+def spell_integer(value: int, longest: int, *, counted: bool = True) -> Spelt:
+    """
+    RFC 8259's ``int``: ``-`` before a negative integer, and its digits. Not ``counted``, as a
+    check asks, a text that its bits alone put past ``longest`` answers the least count it may
+    have, which is past it too, and no power of ten is built to count it exactly.
+    """
     magnitude = -value if value < 0 else value
+    if not counted:
+        least = least_digits(magnitude) + (value < 0)
+        if least > longest:
+            return least
     count = digit_count(magnitude) + (value < 0)
     if count > longest:
         return count
     return f"{'-' if value < 0 else ''}{int_to_digits(magnitude)}"
 
 
-def spell_rational(numerator: int, denominator: int, longest: int) -> Spelt:
-    """The numerator, with ``-`` before a negative one, ``/`` and the denominator, as given."""
+def spell_rational(
+    numerator: int, denominator: int, longest: int, *, counted: bool = True
+) -> Spelt:
+    """
+    The numerator, with ``-`` before a negative one, ``/`` and the denominator, as given. Not
+    ``counted``, a text past ``longest`` by its bits alone answers the least count it may have.
+    """
     magnitude = -numerator if numerator < 0 else numerator
+    if not counted:
+        least = (numerator < 0) + least_digits(magnitude) + 1 + least_digits(denominator)
+        if least > longest:
+            return least
     count = (numerator < 0) + digit_count(magnitude) + 1 + digit_count(denominator)
     if count > longest:
         return count
@@ -40,10 +58,10 @@ def spell_rational(numerator: int, denominator: int, longest: int) -> Spelt:
 def decimal_parts(value: Decimal) -> DecimalParts | str:
     """
     The parts of a decimal as a read gives one back, or the text of a special value. A zero has no
-    sign, no power of ten above 0, and none below decimal128's least. It is read by the class's own
-    ``as_tuple``, which looks at no context and raises nothing of a signalling NaN.
+    sign, no power of ten above 0, and none below decimal128's least. It is read by what the value
+    holds, which looks at no context and raises nothing of a signalling NaN.
     """
-    negative, digits, exponent = Decimal.as_tuple(value)
+    negative, digits, exponent = decimal_tuple(value)
     if not isinstance(exponent, int):
         if exponent == "F":
             return "-.inf" if negative else ".inf"
