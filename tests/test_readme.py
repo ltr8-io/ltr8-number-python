@@ -64,8 +64,8 @@ def test_names_every_public_name_and_the_conformance_counts() -> None:
         assert f"`{name}" in README, name
     for name in ("read", "try_read", "read_str", "is_valid", "write", "write_str", "is_writable"):
         assert f"`fmt.{name}" in README, name
-    assert "It skips the 779 cases of the capability `octets`" in README
-    assert "runs the other 7,223. Of those, the 576 that" in README
+    assert "It skips the 779\ncases of the capability `octets`" in README
+    assert "runs the other\n29,852. The suite's reader" in README
 
 
 def test_the_limits_are_as_stated() -> None:

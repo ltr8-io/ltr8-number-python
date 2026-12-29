@@ -68,6 +68,11 @@ ignore = [
   "PLR2004", # a radix and the parameters of IEEE 754 are written as their standards write them
 ]
 
+[tool.ruff.lint.per-file-ignores]
+# The suite's reader, the same bytes in every Python port, is linted as ltr8-datetime-python's
+# rules have it, where it is kept.
+"tests/hub/*" = ["PLR0911", "PLR0912", "PLR0915", "PLR0917"]
+
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
@@ -79,5 +84,5 @@ warn_unreachable = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = ["-ra", "--strict-markers", "--strict-config"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "-p", "pytester"]
 xfail_strict = true
