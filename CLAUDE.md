@@ -147,11 +147,10 @@ Each is easy to break silently; the test that holds it is named.
   option, of the standard format and of one made with the reader's caller refusals, of the whole
   text and of a range of a larger text, of every write and every check, and each figure of the run
   is the adapter's exactly, and held to a count of the case files
-  (`::test_the_figures_are_counted_from_the_cases`). A `scan` accepted is asked of the whole text
-  alone, since the shared reader cannot yet move the end it states to a range's start; a `scan`
-  refused is asked in a range too. The rational and complex forms, of `parse_rational` and
-  `parse_complex`, are asked of each case of a text of `rational` and `complex`, through the
-  adapter's `more`. A case is never changed to fit the port. A refusal is compared exactly, its
+  (`::test_the_figures_are_counted_from_the_cases`). A `scan`'s end is held as an index, from the
+  larger text's start in a range. The rational and complex forms, of `NumberGrammar`'s
+  `parse_rational` and `parse_complex`, are reads of each case of a text of `rational` and
+  `complex`, with every hold of a read. A case is never changed to fit the port. A refusal is compared exactly, its
   kind, its reason or constraint, its index, its count and its bound, of a read and of a write, and
   holds nothing of the caller's text, its surroundings in a range, or its octets. The run's notes
   list first, under `NOT HELD:`, what the adapter claims and no reader can hold: the sections of the

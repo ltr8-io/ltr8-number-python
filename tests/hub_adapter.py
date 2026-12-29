@@ -49,7 +49,6 @@ from tests.hub.suite import (
     Shape,
     Write,
     WriteText,
-    recorded,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -779,7 +778,7 @@ def _typed(
     writes: tuple[Write, ...] = (),
     write_text: WriteText | None = None,
     value: Callable[[Json], Any] | None = None,
-    digit_run: Callable[[str, str], int | None] | None = None,
+    digit_run: Callable[[str, str, Options | None], int | None] | None = None,
 ) -> FormatAdapter:
     fixed = {"width": width} if width is not None else None
     return FormatAdapter(
@@ -807,19 +806,25 @@ def _typed(
     )
 
 
-def _digit_run(option: str, written: str) -> int | None:
-    """The run of digits a bound holds in a text a typed write writes, a decimal one: the digits
-    before the point, of either form, since ``max_integer_digits`` bounds a decimal's where
-    ``max_decimal_integer_digits`` is unset and the two are set only in that order; or those after
-    the point."""
+def _digit_run(option: str, written: str, options: Options | None) -> int | None:
+    """The run of digits a bound holds in a text a typed write writes, a decimal one (The bounds
+    on digits): ``max_integer_digits`` the digits before the point of a number with no point and
+    no exponent, and of one with either where ``max_decimal_integer_digits`` is unset;
+    ``max_decimal_integer_digits`` those of one with either; ``max_fraction_digits`` those after the
+    point. None where the bound holds no run of the text."""
     m = _DECIMAL_TEXT.fullmatch(written)
     if m is None:
         return None
+    decimal = m[2] is not None or m[3] is not None
     if option == "max_fraction_digits":
-        return len(m[2] or "")
-    if option == "max_decimal_integer_digits" and m[2] is None and m[3] is None:
-        return None
-    return len(m[1])
+        return len(m[2]) if m[2] is not None else None
+    if option == "max_decimal_integer_digits":
+        return len(m[1]) if decimal else None
+    if option == "max_integer_digits":
+        if decimal and "max_decimal_integer_digits" in (options or {}):
+            return None
+        return len(m[1])
+    return None
 
 
 def _held(fields: Json, value: Any) -> tuple[Any, ...] | None:
@@ -982,64 +987,23 @@ _FORM_READS = {
 }
 
 
-def _form_refusal(error: BaseException) -> Json:
-    """A refusal of the grammar in the case's terms."""
-    if type(error) is NumberSyntaxError:
-        return {"reason": error.reason, "index": error.index}
-    if type(error) is NumberConstraintError and error.constraint in ("MIN_LENGTH", "MAX_LENGTH"):
-        refused: dict[str, Json] = {"constraint": error.constraint.lower()}
-        if error.count is not None:
-            refused["count"] = error.count
-        return refused
-    return {"raised": type(error).__name__}
+def _grammar_of(case: Case) -> NumberGrammar | None:
+    """The grammar of a case's options, which reads the form; None of a case of options refused,
+    which asks it nothing."""
+    if case.refused == {"options": True}:
+        return None
+    return NumberGrammar(**(case.options or {}))
 
 
-def _form_read(kind: str) -> Callable[[Case], list[str]]:
-    """The read of a text to its form as written, which the grammar gives and the format reads
-    on to a value: asked of each case of a text, of the grammar of the case's options, and held
-    to the case's answer, the form or the refusal, its count where the case states one."""
+def _form_reads(kind: str) -> list[Read]:
+    """The read of a text to its form as written, which the grammar gives and the format reads on
+    to a value, asked of the grammar of the case's options with every hold of a read."""
     raising, quiet, form_of = _FORM_READS[kind]
-
-    def more(case: Case) -> list[str]:
-        if case.input is None or case.refused == {"options": True}:
-            return []
-        grammar = NumberGrammar(**(case.options or {}))
-        out: list[str] = []
-        try:
-            answered: Json = {"accepted": form_of(recorded(getattr(grammar, raising), case.input))}
-        except (NumberSyntaxError, NumberConstraintError) as error:
-            answered = {"refused": _form_refusal(error)}
-        quietly = recorded(getattr(grammar, quiet), case.input)
-        if case.refused is not None:
-            stated = dict(case.refused)
-            given = answered.get("refused")
-            if isinstance(given, dict) and "count" not in stated:
-                given.pop("count", None)
-            if given != stated:
-                out.append(
-                    f"NumberGrammar.{raising} answered {answered}, expected refused {stated}"
-                )
-            if quietly is not None:
-                out.append(f"NumberGrammar.{quiet} answered a form, expected None")
-        else:
-            if answered.get("accepted") != case.accepted:
-                out.append(f"NumberGrammar.{raising} answered {answered}, expected {case.accepted}")
-            if quietly is None or form_of(quietly) != case.accepted:
-                out.append(f"NumberGrammar.{quiet} answered {quietly!r}, expected the form")
-        return out
-
-    return more
-
-
-def _form_asked(kind: str) -> Callable[[Case], list[str]]:
-    raising, quiet, _ = _FORM_READS[kind]
-
-    def asked(case: Case) -> list[str]:
-        if case.input is None or case.refused == {"options": True}:
-            return []
-        return [f"NumberGrammar.{raising}", f"NumberGrammar.{quiet}"]
-
-    return asked
+    reader = ("NumberGrammar", _grammar_of)
+    return [
+        Read(raising, "raising", answer=lambda v, c: form_of(v), reader=reader),
+        Read(quiet, "quiet", answer=lambda v, c: form_of(v), reader=reader),
+    ]
 
 
 def _fraction_of(fields: Json) -> Fraction:
@@ -1070,6 +1034,7 @@ def _rational() -> FormatAdapter:
             expected=_rational_as_written,
         ),
         *_STR_READS,
+        *_form_reads("rational"),
     ]
     return FormatAdapter(
         listing=LISTINGS["rational"],
@@ -1088,8 +1053,6 @@ def _rational() -> FormatAdapter:
         value=_fraction_of,
         fields=_rational_fields,
         accepted_value=lambda form: Fraction(*_rational_terms(form)),
-        more=_form_read("rational"),
-        more_required=_form_asked("rational"),
         spelling=_spelling("rational"),
         unasked={**_OPTIONS, **_FORMAT_MEMBERS},
     )
@@ -1120,6 +1083,7 @@ def _complex() -> FormatAdapter:
             expected=_complex_value,
         ),
         *_STR_READS,
+        *_form_reads("complex"),
     ]
 
     def parts(fields: Json, value: Any) -> tuple[Any, ...] | None:
@@ -1142,8 +1106,6 @@ def _complex() -> FormatAdapter:
         value=_complex_of,
         fields=_complex_fields,
         accepted_value=lambda form: Complex(*_complex_parts(form)),
-        more=_form_read("complex"),
-        more_required=_form_asked("complex"),
         spelling=_spelling("complex"),
         unasked={**_OPTIONS, **_FORMAT_MEMBERS},
     )
@@ -1151,9 +1113,9 @@ def _complex() -> FormatAdapter:
 
 _GRAMMAR_MEMBERS = {
     **_OPTIONS,
-    "parse_rational": "the rational form, asked of each case of rational through its more",
+    "parse_rational": "the rational form, a read of the format rational, asked there",
     "try_parse_rational": "the same",
-    "parse_complex": "the complex form, asked of each case of complex through its more",
+    "parse_complex": "the complex form, a read of the format complex, asked there",
     "try_parse_complex": "the same",
 }
 
@@ -1164,7 +1126,10 @@ def _grammar(kind: str) -> FormatAdapter:
         unasked = {**_GRAMMAR_MEMBERS, "scan": "of the format scan", "try_scan": "the same"}
         fields: Callable[[Any], Json] = _number_form
     else:
-        reads = _reads(("scan", "try_scan", None), _scan_fields)
+        reads = [
+            Read("scan", "raising", answer=lambda v, c: _scan_fields(v), indexes=("end",)),
+            Read("try_scan", "quiet", answer=lambda v, c: _scan_fields(v), indexes=("end",)),
+        ]
         unasked = {
             **_GRAMMAR_MEMBERS,
             "parse": "of the format number",
@@ -1180,9 +1145,6 @@ def _grammar(kind: str) -> FormatAdapter:
         reads_octets=False,
         protocols=None,
         fields=fields,
-        # The end a scan of a range answers counts from the larger text's start, which the reader
-        # cannot map: a scan accepted is asked of the whole text alone.
-        ranged_case=(lambda case: case.refused is not None) if kind == "scan" else None,
         unasked=unasked,
     )
 
@@ -1330,10 +1292,6 @@ ADAPTER = Adapter(
             "IntegerFormat": 172,
             "IntegerFormat with the reader's refusals": 172,
             "NumberGrammar": 40,
-            "NumberGrammar.parse_complex": 1_730,
-            "NumberGrammar.parse_rational": 1_271,
-            "NumberGrammar.try_parse_complex": 1_730,
-            "NumberGrammar.try_parse_rational": 1_271,
             "RationalFormat": 10,
             "RationalFormat with the reader's refusals": 10,
             "by ComplexFormat": 29_764,
@@ -1345,7 +1303,7 @@ ADAPTER = Adapter(
             "by FloatFormat with the reader's refusals": 48_856,
             "by IntegerFormat": 26_028,
             "by IntegerFormat with the reader's refusals": 26_028,
-            "by NumberGrammar": 70_918,
+            "by NumberGrammar": 90_962,
             "by RationalFormat": 20_398,
             "by RationalFormat with the reader's refusals": 20_398,
             "by STANDARD": 16_870,
@@ -1360,6 +1318,10 @@ ADAPTER = Adapter(
             "is_writable_value": 1_172,
             "parse(a range of a str)": 9_055,
             "parse(str)": 9_055,
+            "parse_complex(a range of a str)": 1_730,
+            "parse_complex(str)": 1_730,
+            "parse_rational(a range of a str)": 1_271,
+            "parse_rational(str)": 1_271,
             "read again": 1_467,
             "read again, nothing read": 256,
             "read back": 3_260,
@@ -1375,10 +1337,14 @@ ADAPTER = Adapter(
             "read_uint64(str)": 760,
             "read_value(a range of a str)": 6_478,
             "read_value(str)": 6_478,
-            "scan(a range of a str)": 2_137,
+            "scan(a range of a str)": 6_157,
             "scan(str)": 6_157,
             "try_parse(a range of a str)": 9_055,
             "try_parse(str)": 9_055,
+            "try_parse_complex(a range of a str)": 1_730,
+            "try_parse_complex(str)": 1_730,
+            "try_parse_rational(a range of a str)": 1_271,
+            "try_parse_rational(str)": 1_271,
             "try_read(a range of a str)": 16_973,
             "try_read(str)": 16_973,
             "try_read_hex_float(a range of a str)": 5_360,
@@ -1391,7 +1357,7 @@ ADAPTER = Adapter(
             "try_read_uint64(str)": 760,
             "try_read_value(a range of a str)": 6_478,
             "try_read_value(str)": 6_478,
-            "try_scan(a range of a str)": 2_137,
+            "try_scan(a range of a str)": 6_157,
             "try_scan(str)": 6_157,
             "write": 9_172,
             "write again": 2_422,
@@ -1467,12 +1433,8 @@ ADAPTER = Adapter(
         "reason INFINITY": "The formats",
     },
     sections={
-        "The formats": {
-            "NumberGrammar.parse_rational": 1_271,
-            "NumberGrammar.try_parse_rational": 1_271,
-            "NumberGrammar.parse_complex": 1_730,
-            "NumberGrammar.try_parse_complex": 1_730,
-        },
+        "The formats": "the formats and their rules, asked through each case of each format, the"
+        " forms of rational and complex by NumberGrammar among them",
         "The options": "its rules, asked through each case that sets an option; the Python judges"
         " no value apart from its read, which the section's judgement of a value would ask",
         "Writing": "its rules, asked through each case that writes; an exact decimal's own text,"
