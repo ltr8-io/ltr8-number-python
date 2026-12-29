@@ -88,6 +88,13 @@ What changed:
 - A value or an option of a subclass of `int`, `Decimal`, `float`, `Fraction` or `str` is read as
   the built-in value it holds, by the built-in type's methods; a text of a subclass of `str` is
   read so in every read.
+- A float format whose bounds hold the greatest finite float of either sign, with a step, makes
+  no format where no multiple of the step rounds to a float within the bounds. Beside the greatest,
+  the range ends at 2\*\*1024 - 2\*\*970 of a binary64 and 2\*\*128 - 2\*\*103 of a binary32,
+  where a value rounds to the infinity. Before this fix, the unreleased format took any range there
+  to hold a multiple: under a `min` and a `max` of `1.7976931348623157e308` and a `multiple_of` of
+  `1e308` it made a format. No released answer moves: 1.0.0 had `multiple_of` for floats, and made
+  no parser of these bounds and steps either, since it judged the bounds' exact values.
 
 ## 1.0.0 - 2026-12-17
 
