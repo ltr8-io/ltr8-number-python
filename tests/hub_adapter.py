@@ -7,6 +7,7 @@ import math
 import re
 import struct
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
@@ -36,6 +37,7 @@ from ltr8.number import (
     format_float,
 )
 from tests.hub.suite import (
+    ABSENT,
     Adapter,
     Calls,
     Case,
@@ -46,6 +48,7 @@ from tests.hub.suite import (
     Options,
     PortRefusal,
     Read,
+    RefusalKind,
     Shape,
     Write,
     WriteText,
@@ -712,6 +715,61 @@ def _bound(text: str) -> Decimal:
     return _exact(text)
 
 
+def _size_figures(setting: Json, side: str, caller: bool) -> dict[str, Any]:
+    """A size refusal carries the bits as its bound and the signedness beside it, as The size of
+    an integer says, the library's and the caller's alike."""
+    return {"bound": setting["bits"], "signed": setting["signed"]}
+
+
+def _bound_figures(setting: Json, side: str, caller: bool) -> dict[str, Any]:
+    """A bound on the value is handed to the caller's refusal as the library was given it, the
+    exact ``Decimal`` of the case's text; the library's own refusal carries none."""
+    return {"bound": _bound(setting)} if caller else {}
+
+
+_OPTION_FIGURES = {"size": _size_figures, **dict.fromkeys(_BOUNDS, _bound_figures)}
+# A float format hands the caller's refusal a bound rounded to its width, and a step by no bound.
+_FLOATS = frozenset({"binary64", "hex-float"})
+_FLOATS32 = frozenset({"binary32", "hex-float32"})
+
+
+def _nearest32(exact: Decimal) -> float:
+    """The binary32 nearest an exact value, ties to the even one, rounded once and never through a
+    binary64 (A float's bound), as the ``float`` of the same value. A bound past the greatest
+    makes no format, so no such value is asked here."""
+    if not exact:
+        return math.copysign(0.0, -1.0 if exact.is_signed() else 1.0)
+    held = abs(Fraction(exact))
+    power = held.numerator.bit_length() - held.denominator.bit_length()
+    if Fraction(2) ** power > held:
+        power -= 1
+    quantum = max(power, -126) - 23
+    steps = round(held / Fraction(2) ** quantum)
+    return math.copysign(float(steps * Fraction(2) ** quantum), -1.0 if exact < 0 else 1.0)
+
+
+def _float_bound_figures(width: Callable[[Decimal], float]) -> Callable[..., dict[str, Any]]:
+    def figures(setting: Json, side: str, caller: bool) -> dict[str, Any]:
+        """A float format hands the caller's refusal a bound as the nearest float of its width to
+        the case's text; the library's own refusal carries none."""
+        return {"bound": width(_bound(setting))} if caller else {}
+
+    return figures
+
+
+def _float_figures(width: Callable[[Decimal], float]) -> dict[str, Any]:
+    return {
+        **dict.fromkeys(
+            ("min", "exclusive_min", "max", "exclusive_max"), _float_bound_figures(width)
+        ),
+        "multiple_of": lambda setting, side, caller: {},
+    }
+
+
+_FLOAT_FIGURES = _float_figures(float)
+_FLOAT32_FIGURES = _float_figures(_nearest32)
+
+
 def _maker(
     factory: Callable[..., Any], fixed: Mapping[str, Any] | None = None, refusals: bool = True
 ) -> Callable[[Options | None, Any], Any]:
@@ -736,7 +794,9 @@ _HANDED: dict[str, Callable[[Mapping[str, Any]], PortRefusal]] = {
     "length": lambda h: PortRefusal(
         "constraint", h["constraint"], count=h["count"], bound=h["bound"]
     ),
-    "size": lambda h: PortRefusal("constraint", "SIZE", bound=h["size"].bits),
+    "size": lambda h: PortRefusal(
+        "constraint", "SIZE", bound=h["size"].bits, figures={"signed": h["size"].signed}
+    ),
     "bound": lambda h: PortRefusal("constraint", h["constraint"], bound=h["bound"]),
     "constraint": lambda h: PortRefusal("constraint", h["constraint"]),
     "limit": lambda h: PortRefusal("limit", h["limit"], index=h.get("index"), bound=h["bound"]),
@@ -782,11 +842,13 @@ def _typed(
     digit_run: Callable[[str, str, Options | None], int | None] | None = None,
     more: Callable[[Case], list[str]] | None = None,
     more_required: Callable[[Case], list[str]] | None = None,
+    more_value: Callable[[Case, Any, Mapping[str, Any]], list[str]] | None = None,
 ) -> FormatAdapter:
     fixed = {"width": width} if width is not None else None
     return FormatAdapter(
         more=more,
         more_required=more_required,
+        more_value=more_value,
         listing=LISTINGS[kind],
         factory=factory.__name__,
         make=_maker(factory, fixed),
@@ -802,6 +864,13 @@ def _typed(
         fields=fields,
         spelling=_spelling(kind),
         digit_run=digit_run,
+        option_figures=(
+            _FLOAT32_FIGURES
+            if kind in _FLOATS32
+            else _FLOAT_FIGURES
+            if kind in _FLOATS
+            else _OPTION_FIGURES
+        ),
         unasked={
             **_TYPED_OPTIONS,
             **_FORMAT_MEMBERS,
@@ -1015,10 +1084,43 @@ def _spelt_float(case: Case) -> list[str]:
 
 
 def _spelt_float_asked(case: Case) -> list[str]:
-    return [] if _stated_binary64(case) is None else ["format_float", "FloatFormat.try_read"]
+    stated = _stated_binary64(case) is not None or case.value is not ABSENT
+    return ["format_float", "FloatFormat.try_read"] if stated else []
 
 
-_SPELT_FLOATS: dict[str, Any] = {"more": _spelt_float, "more_required": _spelt_float_asked}
+def _spelt_value(case: Case, value: Any, answered: Mapping[str, Any]) -> list[str]:
+    """``format_float`` of a binary64 a case of a value states, read back to the same float with
+    the special values admitted (Writing)."""
+    text = recorded(format_float, value)
+    back = recorded(_SPECIALS.try_read, text)
+    if back is None or not _same(("value", back), ("value", value)):
+        return [f"format_float wrote {text!a}, which reads back as {back!r}"]
+    return []
+
+
+def _negative_zero(case: Case, value: Any, answered: Mapping[str, Any]) -> list[str]:
+    """A negative zero is written as the zero of no sign (Writing, ``decimal-text``): of a case's
+    zero, the writer of its options writes ``-0`` with its exponent as it writes the zero."""
+    if value != 0 or case.refused is not None:
+        return []
+    writer = _maker(DecimalWriter, refusals=False)(case.options, None)
+    negative = value.copy_negate()
+    text = recorded(writer.write, negative)
+    if text != case.written:
+        return [f"DecimalWriter.write wrote {text!a} of {negative!r}, expected {case.written!a}"]
+    return []
+
+
+def _negative_zero_asked(case: Case) -> list[str]:
+    zero = isinstance(case.value, dict) and case.value.get("unscaled") in (0, "0")
+    return ["DecimalWriter.write"] if zero and case.refused is None else []
+
+
+_SPELT_FLOATS: dict[str, Any] = {
+    "more": _spelt_float,
+    "more_value": _spelt_value,
+    "more_required": _spelt_float_asked,
+}
 
 
 def _integer(kind: str) -> FormatAdapter:
@@ -1325,6 +1427,8 @@ def _binary64_text() -> FormatAdapter:
         reads_octets=False,
         value=_float64,
         fields=_bits64,
+        more_value=_spelt_value,
+        more_required=lambda case: ["format_float", "FloatFormat.try_read"],
     )
 
 
@@ -1338,6 +1442,8 @@ def _decimal_writer() -> FormatAdapter:
         reads_octets=False,
         value=_decimal_value,
         fields=_decimal_fields,
+        more_value=_negative_zero,
+        more_required=_negative_zero_asked,
         unasked=dict.fromkeys(
             ("max_fraction_digits", "min_fraction_digits", "rounding", "max_integer_digits"),
             "an option of the writer, held through the writer the case's options make",
@@ -1363,12 +1469,36 @@ FORMATS: dict[str, FormatAdapter] = {
 }
 
 
+# The one class of each kind every format's own refusals are.
+_CLASSES: dict[RefusalKind, type[BaseException]] = {
+    "syntax": NumberSyntaxError,
+    "constraint": NumberConstraintError,
+    "limit": NumberLimitError,
+    "unwritable": NumberTextError,
+}
+
+
+def _the_whole_text(case: Case) -> list[str]:
+    """A refusal holds nothing of the input, of any length (Judging a case): the whole text is the
+    part named, so a text of one or two characters is held as a longer one is."""
+    return [case.input] if isinstance(case.input, str) else []
+
+
+FORMATS = {
+    name: replace(fa, refusal_class=_CLASSES, hidden_parts=_the_whole_text)
+    for name, fa in FORMATS.items()
+}
+
+
 def _refusal(thrown: BaseException) -> PortRefusal | None:
     """The library's refusal as the reader holds it."""
     if type(thrown) is NumberSyntaxError:
         return PortRefusal("syntax", thrown.reason, index=thrown.index)
     if type(thrown) is NumberConstraintError:
-        return PortRefusal("constraint", thrown.constraint, count=thrown.count, bound=thrown.bound)
+        figures = {} if thrown.signed is None else {"signed": thrown.signed}
+        return PortRefusal(
+            "constraint", thrown.constraint, count=thrown.count, bound=thrown.bound, figures=figures
+        )
     if type(thrown) is NumberLimitError:
         return PortRefusal("limit", thrown.limit, index=thrown.index, bound=thrown.bound)
     if type(thrown) is NumberTextError:
@@ -1452,12 +1582,13 @@ ADAPTER = Adapter(
             "DecimalFormat with the reader's refusals": 71,
             "DecimalFormat.read": 2_294,
             "DecimalWriter": 10,
+            "DecimalWriter.write": 69,
             "FloatForm.to_decimal": 1_226,
             "FloatForm.to_float": 1_226,
             "FloatFormat": 513,
             "FloatFormat with the reader's refusals": 513,
             "FloatFormat.read": 2_421,
-            "FloatFormat.try_read": 1_096,
+            "FloatFormat.try_read": 1_177,
             "IntegerForm.to_decimal": 801,
             "IntegerForm.to_float": 801,
             "IntegerFormat": 172,
@@ -1471,70 +1602,92 @@ ADAPTER = Adapter(
             "RationalFormat with the reader's refusals": 10,
             "RationalFormat.read": 221,
             "SpecialValueForm.to_float": 127,
-            "by ComplexFormat": 29_764,
-            "by ComplexFormat with the reader's refusals": 29_764,
-            "by DecimalFormat": 16_826,
-            "by DecimalFormat with the reader's refusals": 16_826,
+            "by ComplexFormat": 41_797,
+            "by ComplexFormat with the reader's refusals": 41_797,
+            "by DecimalFormat": 23_091,
+            "by DecimalFormat with the reader's refusals": 23_091,
             "by DecimalWriter": 874,
-            "by FloatFormat": 48_856,
-            "by FloatFormat with the reader's refusals": 48_856,
-            "by IntegerFormat": 26_028,
-            "by IntegerFormat with the reader's refusals": 26_028,
-            "by NumberGrammar": 90_962,
-            "by RationalFormat": 20_398,
-            "by RationalFormat with the reader's refusals": 20_398,
-            "by STANDARD": 16_870,
+            "by FloatFormat": 68_818,
+            "by FloatFormat with the reader's refusals": 68_818,
+            "by IntegerFormat": 35_929,
+            "by IntegerFormat with the reader's refusals": 35_929,
+            "by NumberGrammar": 136_144,
+            "by RationalFormat": 29_281,
+            "by RationalFormat with the reader's refusals": 29_281,
+            "by STANDARD": 23_793,
             "by format_float": 3,
-            "format_float": 1_096,
+            "format_float": 1_177,
+            "is_valid(a range of a str in its own characters)": 25_899,
             "is_valid(a range of a str)": 26_028,
             "is_valid(str)": 26_028,
+            "is_valid_hex_float(a range of a str in its own characters)": 5_352,
             "is_valid_hex_float(a range of a str)": 5_360,
             "is_valid_hex_float(str)": 5_360,
             "is_writable": 8_295,
             "is_writable again": 2_422,
             "is_writable_str": 16_973,
             "is_writable_value": 1_172,
+            "parse(a range of a str in its own characters)": 8_990,
             "parse(a range of a str)": 9_055,
             "parse(str)": 9_055,
+            "parse_complex(a range of a str in its own characters)": 1_719,
             "parse_complex(a range of a str)": 1_730,
             "parse_complex(str)": 1_730,
+            "parse_rational(a range of a str in its own characters)": 1_269,
             "parse_rational(a range of a str)": 1_271,
             "parse_rational(str)": 1_271,
             "read again": 1_467,
             "read again, nothing read": 256,
             "read back": 3_260,
+            "read(a range of a str in its own characters)": 16_909,
             "read(a range of a str)": 16_973,
             "read(str)": 16_973,
+            "read_hex_float(a range of a str in its own characters)": 5_352,
             "read_hex_float(a range of a str)": 5_360,
             "read_hex_float(str)": 5_360,
+            "read_int64(a range of a str in its own characters)": 3_001,
             "read_int64(a range of a str)": 3_012,
             "read_int64(str)": 3_012,
+            "read_str(a range of a str in its own characters)": 16_909,
             "read_str(a range of a str)": 16_973,
             "read_str(str)": 16_973,
+            "read_uint64(a range of a str in its own characters)": 753,
             "read_uint64(a range of a str)": 760,
             "read_uint64(str)": 760,
+            "read_value(a range of a str in its own characters)": 6_451,
             "read_value(a range of a str)": 6_478,
             "read_value(str)": 6_478,
+            "scan(a range of a str in its own characters)": 6_118,
             "scan(a range of a str)": 6_157,
             "scan(str)": 6_157,
+            "try_parse(a range of a str in its own characters)": 8_990,
             "try_parse(a range of a str)": 9_055,
             "try_parse(str)": 9_055,
+            "try_parse_complex(a range of a str in its own characters)": 1_719,
             "try_parse_complex(a range of a str)": 1_730,
             "try_parse_complex(str)": 1_730,
+            "try_parse_rational(a range of a str in its own characters)": 1_269,
             "try_parse_rational(a range of a str)": 1_271,
             "try_parse_rational(str)": 1_271,
+            "try_read(a range of a str in its own characters)": 16_909,
             "try_read(a range of a str)": 16_973,
             "try_read(str)": 16_973,
+            "try_read_hex_float(a range of a str in its own characters)": 5_352,
             "try_read_hex_float(a range of a str)": 5_360,
             "try_read_hex_float(str)": 5_360,
+            "try_read_int64(a range of a str in its own characters)": 3_001,
             "try_read_int64(a range of a str)": 3_012,
             "try_read_int64(str)": 3_012,
+            "try_read_str(a range of a str in its own characters)": 16_909,
             "try_read_str(a range of a str)": 16_973,
             "try_read_str(str)": 16_973,
+            "try_read_uint64(a range of a str in its own characters)": 753,
             "try_read_uint64(a range of a str)": 760,
             "try_read_uint64(str)": 760,
+            "try_read_value(a range of a str in its own characters)": 6_451,
             "try_read_value(a range of a str)": 6_478,
             "try_read_value(str)": 6_478,
+            "try_scan(a range of a str in its own characters)": 6_118,
             "try_scan(a range of a str)": 6_157,
             "try_scan(str)": 6_157,
             "write": 9_172,
@@ -1623,14 +1776,14 @@ ADAPTER = Adapter(
             "ComplexForm.to_complex": 492,
             "ComplexFormat.read": 492,
         },
-        "The options": "its rules, asked through each case that sets an option; a length that is"
-        " no integer, which no case can state, is held by test_options.py::test_a_length_is_an_int,"
-        " and the figure of a refusal for a bound on the value or for a size, and a bound handed to"
-        " a caller's refusal, which the reader does not hold, by"
-        " test_formats.py::test_an_integer_s_size_and_its_ends,"
-        " ::test_a_read_refusal_is_handed_the_very_text_the_range_the_format_and_why and"
-        " test_refusals.py",
-        "Writing": {"format_float": 1_096, "FloatFormat.try_read": 1_096},
+        "The options": "its rules, asked through each case that sets an option, the figures of a"
+        " refusal for a size and for a bound on the value among them; a length that is no integer,"
+        " which no case can state, is held by test_options.py::test_a_length_is_an_int",
+        "Writing": {
+            "format_float": 1_177,
+            "FloatFormat.try_read": 1_177,
+            "DecimalWriter.write": 69,
+        },
         "Allowed differences": "no difference of the hub's docs/differences.md that changes an"
         " answer is the Python's, so each case is held as stated",
         "The choices": "the choices within families, asked through their cases",

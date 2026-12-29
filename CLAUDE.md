@@ -153,19 +153,23 @@ Each is easy to break silently; the test that holds it is named.
   `complex`, with every hold of a read. Through the adapter's `more`, each accepted form's
   `to_decimal`, `to_float`, `to_fraction` and `to_complex` is held to what `DecimalFormat`,
   `FloatFormat` with the special values, `RationalFormat` and `ComplexFormat` of the same options
-  read of the same text, refusal for refusal, and `format_float` of each binary64 a case reads is
-  read back to the same bits. A case is never changed to fit the port. A refusal's kind, its reason
-  or constraint, its index and its count are compared exactly, of a read and of a write, and so is
-  a limit's figure and a length's bound. A bound on the value, a size's bits and signedness, and the
-  bound a caller's refusal is handed, the reader does not hold yet: `test_formats.py` and
-  `test_refusals.py` hold them. Every
-  refusal holds nothing of the caller's text, its surroundings in a range, or its octets. The run's
-  notes list first, under `NOT HELD:`, what the adapter claims and no reader can hold: the sections
-  of the README stated as asking a port nothing of their own, or as naming the tests that hold what
-  no case states, and `rational: write: 11 values declined by the adapter`, the 11 `value` cases of
-  terms not in their lowest, which a `Fraction` cannot hold as given, and which `write_value` is
-  asked. The reader asks no `more` of a `value` case, so a negative zero's write by `DecimalWriter`
-  is held by `test_writer.py::test_a_negative_zero_has_no_sign` alone.
+  read of the same text, refusal for refusal, and `format_float` of each binary64 a case reads or
+  states is read back to the same bits. Of each zero a `decimal-text` case states, `DecimalWriter`
+  writes the negative zero as it writes the zero. A case is never changed to fit the port. A
+  refusal's class, the one of its kind every format raises, its reason or constraint, its index
+  and its count are compared exactly, of a read and of a write, and so is a limit's figure and a
+  length's bound. So are a size's bits and signedness, and the bound a caller's refusal is handed:
+  the exact `Decimal` of the case's bound, the nearest binary64 to it by `binary64` and
+  `hex-float`, and the nearest binary32, rounded once, by `binary32` and `hex-float32`. Every
+  refusal holds nothing of the caller's text, its surroundings in a range, or its octets, and the
+  whole text is named as a part it must not hold whatever its length, so a text of one or two
+  characters is read again with its digits and letters moved, and its refusal's words must not
+  change. The run's notes list first, under `NOT HELD:`, what the adapter claims and no reader can
+  hold: the sections of the README stated as asking a port nothing of their own, or as naming the
+  tests that hold what no case states; `rational: write: 11 values declined by the adapter`, the 11
+  `value` cases of terms not in their lowest, which a `Fraction` cannot hold as given, and which
+  `write_value` is asked; of each format, that the whole text is the part named; and of each
+  format, the reads whose refusal is another where the text is moved, which hold no words so.
 - **A suite that is not fetched, or is of another commit, fails** and never skips
   (`::test_a_checkout_at_another_commit_or_none_is_a_fault` and
   `::test_the_environment_names_a_checkout_held_to_the_pin`). Each plant the hub's tool makes, and
