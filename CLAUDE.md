@@ -150,13 +150,22 @@ Each is easy to break silently; the test that holds it is named.
   (`::test_the_figures_are_counted_from_the_cases`). A `scan`'s end is held as an index, from the
   larger text's start in a range. The rational and complex forms, of `NumberGrammar`'s
   `parse_rational` and `parse_complex`, are reads of each case of a text of `rational` and
-  `complex`, with every hold of a read. A case is never changed to fit the port. A refusal is compared exactly, its
-  kind, its reason or constraint, its index, its count and its bound, of a read and of a write, and
-  holds nothing of the caller's text, its surroundings in a range, or its octets. The run's notes
-  list first, under `NOT HELD:`, what the adapter claims and no reader can hold: the sections of the
-  README stated as asking a port nothing of their own, and `rational: write: 11 values declined by
-  the adapter`, the 11 `value` cases of terms not in their lowest, which a `Fraction` cannot hold as
-  given, and which `write_value` is asked.
+  `complex`, with every hold of a read. Through the adapter's `more`, each accepted form's
+  `to_decimal`, `to_float`, `to_fraction` and `to_complex` is held to what `DecimalFormat`,
+  `FloatFormat` with the special values, `RationalFormat` and `ComplexFormat` of the same options
+  read of the same text, refusal for refusal, and `format_float` of each binary64 a case reads is
+  read back to the same bits. A case is never changed to fit the port. A refusal's kind, its reason
+  or constraint, its index and its count are compared exactly, of a read and of a write, and so is
+  a limit's figure and a length's bound. A bound on the value, a size's bits and signedness, and the
+  bound a caller's refusal is handed, the reader does not hold yet: `test_formats.py` and
+  `test_refusals.py` hold them. Every
+  refusal holds nothing of the caller's text, its surroundings in a range, or its octets. The run's
+  notes list first, under `NOT HELD:`, what the adapter claims and no reader can hold: the sections
+  of the README stated as asking a port nothing of their own, or as naming the tests that hold what
+  no case states, and `rational: write: 11 values declined by the adapter`, the 11 `value` cases of
+  terms not in their lowest, which a `Fraction` cannot hold as given, and which `write_value` is
+  asked. The reader asks no `more` of a `value` case, so a negative zero's write by `DecimalWriter`
+  is held by `test_writer.py::test_a_negative_zero_has_no_sign` alone.
 - **A suite that is not fetched, or is of another commit, fails** and never skips
   (`::test_a_checkout_at_another_commit_or_none_is_a_fault` and
   `::test_the_environment_names_a_checkout_held_to_the_pin`). Each plant the hub's tool makes, and

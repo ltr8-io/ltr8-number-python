@@ -49,6 +49,7 @@ from tests.hub.suite import (
     Shape,
     Write,
     WriteText,
+    recorded,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -779,9 +780,13 @@ def _typed(
     write_text: WriteText | None = None,
     value: Callable[[Json], Any] | None = None,
     digit_run: Callable[[str, str, Options | None], int | None] | None = None,
+    more: Callable[[Case], list[str]] | None = None,
+    more_required: Callable[[Case], list[str]] | None = None,
 ) -> FormatAdapter:
     fixed = {"width": width} if width is not None else None
     return FormatAdapter(
+        more=more,
+        more_required=more_required,
         listing=LISTINGS[kind],
         factory=factory.__name__,
         make=_maker(factory, fixed),
@@ -869,6 +874,153 @@ _HEX_UNASKED = {
 }
 
 
+# ── what no case states, asked through more ─────────────────────────────────────────────────
+
+
+def _answer(call: Callable[[], Any]) -> tuple[str, Any]:
+    """What a call answered, or the library's refusal it raised, by its class and its name."""
+    try:
+        return ("value", call())
+    except (NumberSyntaxError, NumberConstraintError, NumberLimitError) as error:
+        name = getattr(error, "reason", None) or getattr(error, "constraint", None)
+        return ("refused", (type(error).__name__, name or getattr(error, "limit", None)))
+
+
+def _key(value: Any) -> Any:
+    """A value as the library's types hold it: a ``Decimal`` by its digits and exponent, a float
+    by its bits, any NaN as one."""
+    if type(value) is Decimal:
+        return ("Decimal", value.as_tuple())
+    if type(value) is float:
+        return ("float", "nan" if math.isnan(value) else struct.pack(">d", value))
+    if type(value) is Complex:
+        return ("Complex", value.real.as_tuple(), value.imag.as_tuple())
+    return (type(value).__name__, value)
+
+
+def _same(left: tuple[str, Any], right: tuple[str, Any]) -> bool:
+    """Whether two answers are one: the same refusal, or the same value."""
+    if left[0] != right[0]:
+        return False
+    if left[0] == "refused":
+        return bool(left[1] == right[1])
+    return bool(_key(left[1]) == _key(right[1]))
+
+
+_FORM_TYPES = {
+    "integer": "IntegerForm",
+    "based-integer": "BasedIntegerForm",
+    "float": "FloatForm",
+    "special-value": "SpecialValueForm",
+}
+
+
+def _form_values(case: Case) -> list[str]:
+    """The exact value of a form and its nearest float (The exact value of a form), which no case
+    states: each accepted form read on to its value, against what the format of the same options
+    reads of the same text, refusal for refusal. Of a ``number`` its decimal and its float, the
+    float read with the special values admitted, so that an overflow is the infinity it rounds to;
+    of a ``rational`` its fraction; of a ``complex`` its complex number."""
+    if case.input is None or case.refused is not None or not isinstance(case.accepted, dict):
+        return []
+    options = dict(case.options or {})
+    grammar = NumberGrammar(**options)
+    text = case.input
+    asked: list[tuple[str, tuple[str, Any], tuple[str, Any]]] = []
+    if case.format == "rational":
+        form: Any = recorded(grammar.parse_rational, text)
+        read: Callable[..., Any] = RationalFormat(**options).read
+        asked.append(
+            (
+                "to_fraction",
+                _answer(lambda: recorded(form.to_fraction)),
+                _answer(lambda: recorded(read, text)),
+            )
+        )
+    elif case.format == "complex":
+        form = recorded(grammar.parse_complex, text)
+        read = ComplexFormat(**options).read
+        asked.append(
+            (
+                "to_complex",
+                _answer(lambda: recorded(form.to_complex)),
+                _answer(lambda: recorded(read, text)),
+            )
+        )
+    else:
+        form = recorded(grammar.parse, text)
+        if case.accepted["kind"] != "special-value":
+            read = DecimalFormat(**options).read
+            asked.append(
+                (
+                    "to_decimal",
+                    _answer(lambda: recorded(form.to_decimal)),
+                    _answer(lambda: recorded(read, text)),
+                )
+            )
+        nearest = FloatFormat(**{**options, "allow_special_values": True}).read
+        asked.append(
+            (
+                "to_float",
+                _answer(lambda: recorded(form.to_float)),
+                _answer(lambda: recorded(nearest, text)),
+            )
+        )
+    return [
+        f"{type(form).__name__}.{name} answered {got!r}, and the format reads {want!r}"
+        for name, got, want in asked
+        if not _same(got, want)
+    ]
+
+
+def _form_values_asked(case: Case) -> list[str]:
+    if case.input is None or case.refused is not None or not isinstance(case.accepted, dict):
+        return []
+    if case.format == "rational":
+        return ["NumberGrammar.parse_rational", "RationalForm.to_fraction", "RationalFormat.read"]
+    if case.format == "complex":
+        return ["NumberGrammar.parse_complex", "ComplexForm.to_complex", "ComplexFormat.read"]
+    form = _FORM_TYPES[case.accepted["kind"]]
+    asked = ["NumberGrammar.parse", f"{form}.to_float", "FloatFormat.read"]
+    if form != "SpecialValueForm":
+        asked += [f"{form}.to_decimal", "DecimalFormat.read"]
+    return asked
+
+
+_SPECIALS = FloatFormat(allow_special_values=True)
+
+
+def _stated_binary64(case: Case) -> Json:
+    """The binary64 a case of a text states it reads; None where it states none. The reader asks
+    no ``more`` of a ``value`` case, so the values of ``binary64`` and ``binary64-text`` are not
+    asked here."""
+    if case.input is not None and isinstance(case.accepted, str):
+        return case.accepted
+    return None
+
+
+def _spelt_float(case: Case) -> list[str]:
+    """``format_float`` of each binary64 a case reads, read back to the same float with the
+    special values admitted (Writing): a finite float's spelling is the port's own, and no case
+    states it."""
+    bits = _stated_binary64(case)
+    if bits is None:
+        return []
+    value = _float64(bits)
+    text = recorded(format_float, value)
+    back = recorded(_SPECIALS.try_read, text)
+    if back is None or not _same(("value", back), ("value", value)):
+        return [f"format_float wrote {text!a}, which reads back as {back!r}"]
+    return []
+
+
+def _spelt_float_asked(case: Case) -> list[str]:
+    return [] if _stated_binary64(case) is None else ["format_float", "FloatFormat.try_read"]
+
+
+_SPELT_FLOATS: dict[str, Any] = {"more": _spelt_float, "more_required": _spelt_float_asked}
+
+
 def _integer(kind: str) -> FormatAdapter:
     if kind == "integer":
         reads = [*_reads(("read", "try_read", "is_valid"), _integer_fields), *_STR_READS]
@@ -919,6 +1071,7 @@ def _float(kind: str) -> FormatAdapter:
             writes=_FLOAT_WRITES,
             value=_float32 if binary32 else _float64,
             digit_run=_digit_run,
+            **({} if binary32 else _SPELT_FLOATS),
         )
     reads = [*_reads(("read", "try_read", "is_valid"), fields), *_STR_READS]
     return _typed(
@@ -932,6 +1085,7 @@ def _float(kind: str) -> FormatAdapter:
         write_text=_TEXT_WRITE,
         value=_float32 if binary32 else _float64,
         digit_run=_digit_run,
+        **({} if binary32 else _SPELT_FLOATS),
     )
 
 
@@ -1053,6 +1207,8 @@ def _rational() -> FormatAdapter:
         value=_fraction_of,
         fields=_rational_fields,
         accepted_value=lambda form: Fraction(*_rational_terms(form)),
+        more=_form_values,
+        more_required=_form_values_asked,
         spelling=_spelling("rational"),
         unasked={**_OPTIONS, **_FORMAT_MEMBERS},
     )
@@ -1106,6 +1262,8 @@ def _complex() -> FormatAdapter:
         value=_complex_of,
         fields=_complex_fields,
         accepted_value=lambda form: Complex(*_complex_parts(form)),
+        more=_form_values,
+        more_required=_form_values_asked,
         spelling=_spelling("complex"),
         unasked={**_OPTIONS, **_FORMAT_MEMBERS},
     )
@@ -1145,6 +1303,8 @@ def _grammar(kind: str) -> FormatAdapter:
         reads_octets=False,
         protocols=None,
         fields=fields,
+        more=_form_values if kind == "number" else None,
+        more_required=_form_values_asked if kind == "number" else None,
         unasked=unasked,
     )
 
@@ -1282,18 +1442,35 @@ ADAPTER = Adapter(
         run=29852,
         skipped={"octets": 779},
         asked={
+            "BasedIntegerForm.to_decimal": 267,
+            "BasedIntegerForm.to_float": 267,
+            "ComplexForm.to_complex": 492,
             "ComplexFormat": 10,
             "ComplexFormat with the reader's refusals": 10,
+            "ComplexFormat.read": 492,
             "DecimalFormat": 71,
             "DecimalFormat with the reader's refusals": 71,
+            "DecimalFormat.read": 2_294,
             "DecimalWriter": 10,
+            "FloatForm.to_decimal": 1_226,
+            "FloatForm.to_float": 1_226,
             "FloatFormat": 513,
             "FloatFormat with the reader's refusals": 513,
+            "FloatFormat.read": 2_421,
+            "FloatFormat.try_read": 1_096,
+            "IntegerForm.to_decimal": 801,
+            "IntegerForm.to_float": 801,
             "IntegerFormat": 172,
             "IntegerFormat with the reader's refusals": 172,
             "NumberGrammar": 40,
+            "NumberGrammar.parse": 2_421,
+            "NumberGrammar.parse_complex": 492,
+            "NumberGrammar.parse_rational": 221,
+            "RationalForm.to_fraction": 221,
             "RationalFormat": 10,
             "RationalFormat with the reader's refusals": 10,
+            "RationalFormat.read": 221,
+            "SpecialValueForm.to_float": 127,
             "by ComplexFormat": 29_764,
             "by ComplexFormat with the reader's refusals": 29_764,
             "by DecimalFormat": 16_826,
@@ -1308,6 +1485,7 @@ ADAPTER = Adapter(
             "by RationalFormat with the reader's refusals": 20_398,
             "by STANDARD": 16_870,
             "by format_float": 3,
+            "format_float": 1_096,
             "is_valid(a range of a str)": 26_028,
             "is_valid(str)": 26_028,
             "is_valid_hex_float(a range of a str)": 5_360,
@@ -1368,13 +1546,7 @@ ADAPTER = Adapter(
     ),
     package=package,
     set_aside={
-        "BasedIntegerForm": "a form parse gives, which the adapter writes as the case's fields",
-        "ComplexForm": "a form parse_complex gives, which the adapter writes as the case's fields",
-        "FloatForm": "a form parse gives, as BasedIntegerForm",
-        "IntegerForm": "the same",
         "NumberForm": "the type of the forms parse gives",
-        "RationalForm": "a form parse_rational gives, as ComplexForm",
-        "SpecialValueForm": "a form parse gives, as BasedIntegerForm",
         "Complex": "a value the reader makes of a case's fields and holds a read to",
         "IntegerSize": "an option's value, which make builds of a case's size",
         "Constraint": "a type of the names a constraint refusal holds",
@@ -1433,12 +1605,32 @@ ADAPTER = Adapter(
         "reason INFINITY": "The formats",
     },
     sections={
-        "The formats": "the formats and their rules, asked through each case of each format, the"
-        " forms of rational and complex by NumberGrammar among them",
-        "The options": "its rules, asked through each case that sets an option; the Python judges"
-        " no value apart from its read, which the section's judgement of a value would ask",
-        "Writing": "its rules, asked through each case that writes; an exact decimal's own text,"
-        " which no format asks, is the host's str and no part of the library",
+        "The formats": {
+            "NumberGrammar.parse": 2_421,
+            "IntegerForm.to_decimal": 801,
+            "IntegerForm.to_float": 801,
+            "BasedIntegerForm.to_decimal": 267,
+            "BasedIntegerForm.to_float": 267,
+            "FloatForm.to_decimal": 1_226,
+            "FloatForm.to_float": 1_226,
+            "SpecialValueForm.to_float": 127,
+            "DecimalFormat.read": 2_294,
+            "FloatFormat.read": 2_421,
+            "NumberGrammar.parse_rational": 221,
+            "RationalForm.to_fraction": 221,
+            "RationalFormat.read": 221,
+            "NumberGrammar.parse_complex": 492,
+            "ComplexForm.to_complex": 492,
+            "ComplexFormat.read": 492,
+        },
+        "The options": "its rules, asked through each case that sets an option; a length that is"
+        " no integer, which no case can state, is held by test_options.py::test_a_length_is_an_int,"
+        " and the figure of a refusal for a bound on the value or for a size, and a bound handed to"
+        " a caller's refusal, which the reader does not hold, by"
+        " test_formats.py::test_an_integer_s_size_and_its_ends,"
+        " ::test_a_read_refusal_is_handed_the_very_text_the_range_the_format_and_why and"
+        " test_refusals.py",
+        "Writing": {"format_float": 1_096, "FloatFormat.try_read": 1_096},
         "Allowed differences": "no difference of the hub's docs/differences.md that changes an"
         " answer is the Python's, so each case is held as stated",
         "The choices": "the choices within families, asked through their cases",
