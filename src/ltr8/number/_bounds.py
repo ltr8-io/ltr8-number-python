@@ -369,18 +369,28 @@ def _float_holds_multiple(least: float, greatest: float, binary: Binary, step: E
     Whether a multiple of the step has a float of the width from ``least`` to ``greatest``:
     whether one lies among the exact values that round into them, from halfway below the least to
     halfway above the greatest, each end held where a value at it rounds into them, ties going to
-    the even float.
+    the even float. Beside the greatest finite float of either sign the range ends at the point
+    halfway to the next power of two, which is not held, since a value there rounds to the
+    infinity: 2**1024 - 2**970 of a binary64, and 2**128 - 2**103 of a binary32.
     """
     below = next_down(least, binary)
     above = next_up(greatest, binary)
-    if math.isinf(below) or math.isinf(above):
-        # A range that reaches past the greatest float holds a multiple on that side.
-        return True
-    low = halfway(below, least)
-    high = halfway(greatest, above)
-    return holds_multiple(
-        low, not is_even(least, binary), high, not is_even(greatest, binary), step
-    )
+    if math.isinf(below):
+        number, twos, fives = _overflow(binary)
+        low, low_exclusive = (-number, twos, fives), True
+    else:
+        low, low_exclusive = halfway(below, least), not is_even(least, binary)
+    if math.isinf(above):
+        high, high_exclusive = _overflow(binary), True
+    else:
+        high, high_exclusive = halfway(greatest, above), not is_even(greatest, binary)
+    return holds_multiple(low, low_exclusive, high, high_exclusive, step)
+
+
+def _overflow(binary: Binary) -> Exact:
+    """The least value that rounds to the infinity: halfway from the greatest finite float to
+    ``2**greatest``, which is ``2**greatest - 2**(greatest - bits - 1)``."""
+    return 2 ** (binary.bits + 1) - 1, binary.greatest - binary.bits - 1, 0
 
 
 def size_digits(size: IntegerSize) -> int:
