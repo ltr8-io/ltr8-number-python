@@ -1100,8 +1100,10 @@ def _spelt_value(case: Case, value: Any, answered: Mapping[str, Any]) -> list[st
 
 def _negative_zero(case: Case, value: Any, answered: Mapping[str, Any]) -> list[str]:
     """A negative zero is written as the zero of no sign (Writing, ``decimal-text``): of a case's
-    zero, the writer of its options writes ``-0`` with its exponent as it writes the zero."""
-    if value != 0 or case.refused is not None:
+    zero, the writer of its options writes ``-0`` with its exponent as it writes the zero. A zero
+    is found by ``is_zero``, which the decimal in Python answers without turning a vast
+    coefficient into an ``int``, as a comparison with 0 does."""
+    if not value.is_zero() or case.refused is not None:
         return []
     writer = _maker(DecimalWriter, refusals=False)(case.options, None)
     negative = value.copy_negate()
