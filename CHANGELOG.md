@@ -3,7 +3,7 @@
 What each version of `ltr8-number` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.1.0 - YYYY-MM-DD
 
 The parser becomes five formats, each of which reads a text to one type and writes the type back,
 under one set of options, for ltr8-io/ltr8-io-standards#99. The grammar gains the switches and the
@@ -79,6 +79,19 @@ What it gains:
 - The reasons `NAN` and `INFINITY`, the constraints `SIZE` and `MAX_INTEGER_DIGITS`, the reason
   `WIDTH` of `TextReason`, and the types `Width` and `Rounding`.
 - Every public class, the formats' protocols among them, reports `ltr8.number` as its module.
+- A float format whose bounds hold the greatest finite float of either sign, with a step, makes
+  no format where no multiple of the step rounds to a float within the bounds. Beside the greatest,
+  the range ends at 2\*\*1024 - 2\*\*970 of a binary64 and 2\*\*128 - 2\*\*103 of a binary32,
+  where a value rounds to the infinity. No released answer moves: 1.0.0 had `multiple_of` for
+  floats, and made no parser of these bounds and steps either, since it judged the bounds' exact
+  values.
+- The `limit` of `DecimalFormat`'s and `ComplexFormat`'s `ReadRefusal` and `WriteRefusal` is
+  handed an index after the bound, as `IntegerFormat.ReadRefusal.limit` is: `None`, since
+  `EXPONENT` names no place in the text. A caller's refusal takes the parameter, and so do the
+  library's own: the `index` of `DEFAULT_READ_REFUSAL.limit` and of `DEFAULT_WRITE_REFUSAL.limit`
+  is required. A caller's `limit` without the parameter still makes a format, and the read or the
+  write that reaches the limit raises Python's `TypeError` where it calls it. `NumberLimitError`
+  answers as it did. For ltr8-io/ltr8-io-standards#118.
 
 What changed:
 
@@ -88,22 +101,6 @@ What changed:
 - A value or an option of a subclass of `int`, `Decimal`, `float`, `Fraction` or `str` is read as
   the built-in value it holds, by the built-in type's methods; a text of a subclass of `str` is
   read so in every read.
-- A float format whose bounds hold the greatest finite float of either sign, with a step, makes
-  no format where no multiple of the step rounds to a float within the bounds. Beside the greatest,
-  the range ends at 2\*\*1024 - 2\*\*970 of a binary64 and 2\*\*128 - 2\*\*103 of a binary32,
-  where a value rounds to the infinity. Before this fix, the unreleased format took any range there
-  to hold a multiple: under a `min` and a `max` of `1.7976931348623157e308` and a `multiple_of` of
-  `1e308` it made a format. No released answer moves: 1.0.0 had `multiple_of` for floats, and made
-  no parser of these bounds and steps either, since it judged the bounds' exact values.
-- Breaking, of the unreleased formats: the `limit` of `DecimalFormat`'s and `ComplexFormat`'s
-  `ReadRefusal` and `WriteRefusal` is handed an index after the bound, as
-  `IntegerFormat.ReadRefusal.limit` is: `None`, since `EXPONENT` names no place in the text. A
-  caller's refusal takes the parameter. The library's own refusals take it too: the `index` of
-  `DEFAULT_READ_REFUSAL.limit` is required, where it was optional, and `DEFAULT_WRITE_REFUSAL.limit`
-  gains a required `index`, so a caller that passes a call on to either with the earlier arguments
-  gets a `TypeError`. A caller's `limit` without the parameter still makes a format, and the read
-  or the write that reaches the limit raises Python's `TypeError` where it calls it.
-  `NumberLimitError` answers as it did. For ltr8-io/ltr8-io-standards#118.
 
 ## 1.0.0 - 2026-12-17
 
