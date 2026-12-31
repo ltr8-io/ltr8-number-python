@@ -79,15 +79,6 @@ What it gains:
 - The reasons `NAN` and `INFINITY`, the constraints `SIZE` and `MAX_INTEGER_DIGITS`, the reason
   `WIDTH` of `TextReason`, and the types `Width` and `Rounding`.
 - Every public class, the formats' protocols among them, reports `ltr8.number` as its module.
-
-What changed:
-
-- A type is told by the object's own type, and not by its `__class__`: an object that claims to be
-  a `str`, an `int`, a `bool`, a `Decimal` or an `IntegerSize` and is not one is a `TypeError`, and
-  a form and a `Complex` are equal only to one of their own type.
-- A value or an option of a subclass of `int`, `Decimal`, `float`, `Fraction` or `str` is read as
-  the built-in value it holds, by the built-in type's methods; a text of a subclass of `str` is
-  read so in every read.
 - A float format whose bounds hold the greatest finite float of either sign, with a step, makes
   no format where no multiple of the step rounds to a float within the bounds. Beside the greatest,
   the range ends at 2\*\*1024 - 2\*\*970 of a binary64 and 2\*\*128 - 2\*\*103 of a binary32,
@@ -101,6 +92,15 @@ What changed:
   is required. A caller's `limit` without the parameter still makes a format, and the read or the
   write that reaches the limit raises Python's `TypeError` where it calls it. `NumberLimitError`
   answers as it did. For ltr8-io/ltr8-io-standards#118.
+
+What changed:
+
+- A type is told by the object's own type, and not by its `__class__`: an object that claims to be
+  a `str`, an `int`, a `bool`, a `Decimal` or an `IntegerSize` and is not one is a `TypeError`, and
+  a form and a `Complex` are equal only to one of their own type.
+- A value or an option of a subclass of `int`, `Decimal`, `float`, `Fraction` or `str` is read as
+  the built-in value it holds, by the built-in type's methods; a text of a subclass of `str` is
+  read so in every read.
 
 ## 1.0.0 - 2026-12-17
 
