@@ -89,7 +89,7 @@ class LibraryReadRefusal:
         fmt: object,
         limit: Any,
         bound: int,
-        index: int | None = None,
+        index: int | None,
         /,
     ) -> Exception:
         return limit_error(limit, bound, index)
@@ -129,8 +129,10 @@ class LibraryWriteRefusal:
     def constraint(self, text: str, fmt: object, constraint: Any, /) -> Exception:
         return constraint_error(constraint)
 
-    def limit(self, text: str, fmt: object, limit: Any, bound: int, /) -> Exception:
-        return limit_error(limit, bound, None)
+    def limit(
+        self, text: str, fmt: object, limit: Any, bound: int, index: int | None, /
+    ) -> Exception:
+        return limit_error(limit, bound, index)
 
     def unwritable(self, fmt: object, reason: TextReason, /) -> Exception:
         return NumberTextError(
@@ -317,9 +319,7 @@ class Format:
         start, end = span(text, pos, endpos)
         return not isinstance(judged(text, start, end), Fault)
 
-    def _refused_read(  # noqa: PLR0911 -- one answer of each kind of fault
-        self, text: str, start: int, end: int, fault: Fault
-    ) -> Any:
+    def _refused_read(self, text: str, start: int, end: int, fault: Fault) -> Any:
         refusal = self._read_refusal
         kind = fault.kind
         if kind == "SYNTAX":
@@ -332,8 +332,6 @@ class Format:
             return refusal.bound(text, start, end, self, fault.name, fault.bound)
         if kind == "CONSTRAINT":
             return refusal.constraint(text, start, end, self, fault.name)
-        if fault.index is None:
-            return refusal.limit(text, start, end, self, fault.name, fault.bound)
         return refusal.limit(text, start, end, self, fault.name, fault.bound, fault.index)
 
     # The writes: a text spelt, judged as the read of it would judge it.
@@ -381,7 +379,7 @@ class Format:
             return refusal.bound(text, self, fault.name, fault.bound)
         if kind == "CONSTRAINT":
             return refusal.constraint(text, self, fault.name)
-        return refusal.limit(text, self, fault.name, fault.bound)
+        return refusal.limit(text, self, fault.name, fault.bound, fault.index)
 
     # What makes two alike.
 

@@ -209,7 +209,9 @@ a write refuses, never by a quiet read or a check. A read refusal's are handed t
 given, the range read and the format, and then what the library's error holds; a write refusal's the
 text it would have written, or the text given to `write_str`, and never the value. A length's
 method is handed the format, the constraint, the count and the bound alone, since a text past the
-length is not built. Unlike the library's errors, yours may quote the text:
+length is not built. A limit's method is handed the limit, its figure and an index, of a read and of
+a write, as the library's `NumberLimitError` holds them: the index is `None` where the limit names
+no place, as `EXPONENT` names none. Unlike the library's errors, yours may quote the text:
 
 ```python
 class Quoting:

@@ -111,10 +111,11 @@ class DecimalFormat(Format):
             fmt: "DecimalFormat",
             limit: Limit,
             bound: int,
+            index: int | None,
             /,
         ) -> Exception:
-            """The value's exponent is past decimal128's: ``EXPONENT``, and the end it is
-            past, -6,176 or 6,144."""
+            """The value's exponent is past decimal128's: ``EXPONENT``, the end it is past,
+            -6,176 or 6,144, and the index, None, since the limit names no place in the text."""
             ...
 
     class WriteRefusal(Protocol):
@@ -142,8 +143,11 @@ class DecimalFormat(Format):
             """The value breaks a bound or the step."""
             ...
 
-        def limit(self, text: str, fmt: "DecimalFormat", limit: Limit, bound: int, /) -> Exception:
-            """The value's exponent is past decimal128's."""
+        def limit(
+            self, text: str, fmt: "DecimalFormat", limit: Limit, bound: int, index: int | None, /
+        ) -> Exception:
+            """The value's exponent is past decimal128's: ``EXPONENT``, the end it is past, and
+            the index, None, since the limit names no place in the text."""
             ...
 
     STANDARD: ClassVar["DecimalFormat"]
