@@ -95,6 +95,15 @@ What changed:
   to hold a multiple: under a `min` and a `max` of `1.7976931348623157e308` and a `multiple_of` of
   `1e308` it made a format. No released answer moves: 1.0.0 had `multiple_of` for floats, and made
   no parser of these bounds and steps either, since it judged the bounds' exact values.
+- Breaking, of the unreleased formats: the `limit` of `DecimalFormat`'s and `ComplexFormat`'s
+  `ReadRefusal` and `WriteRefusal` is handed an index after the bound, as
+  `IntegerFormat.ReadRefusal.limit` is: `None`, since `EXPONENT` names no place in the text. A
+  caller's refusal takes the parameter. The library's own refusals take it too: the `index` of
+  `DEFAULT_READ_REFUSAL.limit` is required, where it was optional, and `DEFAULT_WRITE_REFUSAL.limit`
+  gains a required `index`, so a caller that passes a call on to either with the earlier arguments
+  gets a `TypeError`. A caller's `limit` without the parameter still makes a format, and the read
+  or the write that reaches the limit raises Python's `TypeError` where it calls it.
+  `NumberLimitError` answers as it did. For ltr8-io/ltr8-io-standards#118.
 
 ## 1.0.0 - 2026-12-17
 

@@ -93,9 +93,11 @@ class ComplexFormat(Format):
             fmt: "ComplexFormat",
             limit: Limit,
             bound: int,
+            index: int | None,
             /,
         ) -> Exception:
-            """A part's exponent is past decimal128's: ``EXPONENT``, and the end it is past."""
+            """A part's exponent is past decimal128's: ``EXPONENT``, the end it is past, and the
+            index, None, since the limit names no place in the text."""
             ...
 
     class WriteRefusal(Protocol):
@@ -117,8 +119,11 @@ class ComplexFormat(Format):
             """The text would break ``constraint``: its code points, and the bound."""
             ...
 
-        def limit(self, text: str, fmt: "ComplexFormat", limit: Limit, bound: int, /) -> Exception:
-            """A part's exponent is past decimal128's."""
+        def limit(
+            self, text: str, fmt: "ComplexFormat", limit: Limit, bound: int, index: int | None, /
+        ) -> Exception:
+            """A part's exponent is past decimal128's: ``EXPONENT``, the end it is past, and the
+            index, None, since the limit names no place in the text."""
             ...
 
     STANDARD: ClassVar["ComplexFormat"]

@@ -143,7 +143,8 @@ def test_a_read_refusal_is_handed_the_very_text_the_range_the_format_and_why() -
         2**64 - 1,
         27,
     )
-    # A decimal's limit has no index, and a float's bound is the float it was rounded to.
+    # A decimal's limit names no place, and is handed None for its index; a float's bound is the
+    # float it was rounded to.
     decimal_format = DecimalFormat(read_refusal=refusal)
     assert _caught(lambda: decimal_format.read("1e6145")) == (
         "limit",
@@ -153,6 +154,18 @@ def test_a_read_refusal_is_handed_the_very_text_the_range_the_format_and_why() -
         decimal_format,
         "EXPONENT",
         6144,
+        None,
+    )
+    complex_format = ComplexFormat(read_refusal=refusal)
+    assert _caught(lambda: complex_format.read("1+1e-6177i")) == (
+        "limit",
+        "1+1e-6177i",
+        0,
+        10,
+        complex_format,
+        "EXPONENT",
+        -6176,
+        None,
     )
     floats = FloatFormat(max=Decimal("0.1"), multiple_of=1, read_refusal=refusal)
     assert _caught(lambda: floats.read("0.2")) == ("bound", "0.2", 0, 3, floats, "MAX", 0.1)
@@ -185,9 +198,80 @@ def test_a_write_refusal_is_handed_the_text_and_never_the_value() -> None:
         decimals,
         "EXPONENT",
         6144,
+        None,
+    )
+    complexes = ComplexFormat(write_refusal=refusal)
+    assert _caught(lambda: complexes.write(Complex(Decimal("1e6145"), Decimal(0)))) == (
+        "limit",
+        "1e+6145+0i",
+        complexes,
+        "EXPONENT",
+        6144,
+        None,
     )
     rational = RationalFormat(max_length=3, write_refusal=refusal)
     assert _caught(lambda: rational.write_value(10, 30)) == ("length", rational, "MAX_LENGTH", 5, 3)
+
+
+_LIMITED_READS: tuple[tuple[Any, str, str, int | None], ...] = (
+    (IntegerFormat, "read_int64", "9223372036854775808", 0),
+    (IntegerFormat, "read_int64", "-9223372036854775809", 0),
+    (IntegerFormat, "read_uint64", "18446744073709551616", 0),
+    (IntegerFormat, "read_uint64", "-1", 0),
+    (DecimalFormat, "read", "1e6145", None),
+    (DecimalFormat, "read", "-1e-6177", None),
+    (ComplexFormat, "read", "1e6145+0i", None),
+    (ComplexFormat, "read", "0-1e-6177i", None),
+)
+
+
+@pytest.mark.parametrize("before", ["", "[ "])
+@pytest.mark.parametrize(("kind", "method", "text", "at"), _LIMITED_READS)
+def test_a_limit_hook_of_a_read_is_handed_the_index_the_library_answers(
+    kind: Any, method: str, text: str, at: int | None, before: str
+) -> None:
+    # Of the whole text, and of a range of a larger one, whose index counts from its start.
+    whole = f"{before}{text} ]" if before else text
+    pos, endpos = len(before), len(before) + len(text)
+    with pytest.raises(NumberLimitError) as raised:
+        getattr(kind.STANDARD, method)(whole, pos, endpos)
+    error = raised.value
+    fmt = kind(read_refusal=Refusal())
+    handed = _caught(lambda: getattr(fmt, method)(whole, pos, endpos))
+    assert handed[0] == "limit"
+    assert handed[-3:] == (error.limit, error.bound, error.index)
+    assert error.index == (None if at is None else at + pos)
+
+
+def test_a_limit_hook_of_a_write_is_handed_the_index_the_library_answers() -> None:
+    decimals = DecimalFormat(write_refusal=Refusal())
+    complexes = ComplexFormat(write_refusal=Refusal())
+    writes: tuple[tuple[Callable[[], object], Callable[[], object]], ...] = (
+        (
+            lambda: DecimalFormat.STANDARD.write(Decimal("1e6145")),
+            lambda: decimals.write(Decimal("1e6145")),
+        ),
+        (
+            lambda: DecimalFormat.STANDARD.write_str("1e-6177"),
+            lambda: decimals.write_str("1e-6177"),
+        ),
+        (
+            lambda: ComplexFormat.STANDARD.write(Complex(Decimal(0), Decimal("1e6145"))),
+            lambda: complexes.write(Complex(Decimal(0), Decimal("1e6145"))),
+        ),
+        (
+            lambda: ComplexFormat.STANDARD.write_str("1e-6177+0i"),
+            lambda: complexes.write_str("1e-6177+0i"),
+        ),
+    )
+    for library, own in writes:
+        with pytest.raises(NumberLimitError) as raised:
+            library()
+        error = raised.value
+        handed = _caught(own)
+        assert handed[0] == "limit"
+        assert handed[-3:] == (error.limit, error.bound, error.index)
+        assert error.index is None
 
 
 def test_a_refusal_lacking_a_method_makes_no_format() -> None:
